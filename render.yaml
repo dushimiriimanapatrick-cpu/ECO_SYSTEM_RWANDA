@@ -52,7 +52,13 @@ services:
         fromDatabase: {name: ecosmart-db, property: user}
       - key: DB_PASSWORD
         fromDatabase: {name: ecosmart-db, property: password}
-      # Optional: set in the Render dashboard (never in Git) to send password-reset e-mails
+      # Password-reset e-mails: set in the Render dashboard (never in Git).
+      # Brevo API (recommended on Render, SMTP ports are blocked on free plans): BREVO_API_KEY +
+      # DEFAULT_FROM_EMAIL = a sender verified in Brevo, e.g. "ECOSMART RWANDA <you@example.com>".
+      - key: BREVO_API_KEY
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
       - key: EMAIL_HOST_USER
         sync: false
       - key: EMAIL_HOST_PASSWORD

@@ -249,13 +249,17 @@ if not DEBUG and not MQTT["USE_TLS"] and not env_bool("MQTT_ALLOW_INSECURE", Fal
 FCM_CREDENTIALS_FILE = env("FCM_CREDENTIALS_FILE", "")  # service-account JSON path, never committed
 FCM_ENABLED = bool(FCM_CREDENTIALS_FILE)
 EMAIL_NOTIFICATIONS_ENABLED = env_bool("EMAIL_NOTIFICATIONS_ENABLED", False)
-# E-mail (password-reset codes, optional notifications). Setting EMAIL_HOST_USER + EMAIL_HOST_PASSWORD is
-# enough to send real mail: SMTP is then used automatically (default host: Gmail, use an *App password*).
-# Without them, mails are printed in the runserver console (development).
+# E-mail (password-reset codes, optional notifications).
+#  - BREVO_API_KEY set: sent through Brevo's HTTPS API (works on Render, which blocks SMTP on free plans).
+#    DEFAULT_FROM_EMAIL must be a sender verified in Brevo.
+#  - else EMAIL_HOST_USER + EMAIL_HOST_PASSWORD set: SMTP (default host: Gmail, use an *App password*).
+#  - else: mails are printed in the runserver console (development).
+BREVO_API_KEY = env("BREVO_API_KEY", "").strip()
 EMAIL_HOST_USER = env("EMAIL_HOST_USER", "").strip()
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "").replace(" ", "")  # Gmail shows app passwords in groups of 4
 EMAIL_BACKEND = env("EMAIL_BACKEND") or (
-    "django.core.mail.backends.smtp.EmailBackend" if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
+    "apps.core.email_backends.BrevoEmailBackend" if BREVO_API_KEY
+    else "django.core.mail.backends.smtp.EmailBackend" if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
     else "django.core.mail.backends.console.EmailBackend"
 )
 EMAIL_HOST = env("EMAIL_HOST") or "smtp.gmail.com"
