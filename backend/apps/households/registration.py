@@ -95,7 +95,9 @@ def approve(reg, actor, *, data, request=None):
         "village": getattr(data.get("village"), "pk", None) if "village" in data else reg.village_id,
         "address_line": data.get("address_line", reg.address_line),
         "latitude": data.get("latitude", reg.latitude), "longitude": data.get("longitude", reg.longitude),
-        "provision_bins": data.get("provision_bins", True), "primary_user": reg.user_id,
+        "bin_perishable": data.get("bin_perishable", data.get("provision_bins", True)),
+        "bin_non_perishable": data.get("bin_non_perishable", data.get("provision_bins", True)),
+        "primary_user": reg.user_id,
     }
     if not payload["zone"]:
         raise ValidationError({"zone": "Choose the zone of this household."})

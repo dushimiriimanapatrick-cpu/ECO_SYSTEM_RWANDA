@@ -134,9 +134,21 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5)) : const Text('Sign in'),
                   ),
                   const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen())),
-                    child: const Text('Create a household account'),
+                  // Households cannot sign up here: their account is created with their bin by the zone manager/admin.
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: EcoColors.softGreen, borderRadius: BorderRadius.circular(12)),
+                    child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.info_outline, color: EcoColors.darkGreen, size: 20),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'New household? Your account is created by your zone manager or administrator when your bin is '
+                          'delivered. They give you your username and first password.',
+                          style: TextStyle(fontSize: 13, color: EcoColors.darkGreen),
+                        ),
+                      ),
+                    ]),
                   ),
                   const SizedBox(height: 8),
                   Center(

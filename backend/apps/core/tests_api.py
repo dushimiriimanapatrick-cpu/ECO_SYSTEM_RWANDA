@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.accounts.models import Role
+from apps.accounts.models import Role, User
 from apps.collections.models import CollectionRequest, MainBinCollectionRequest
 from apps.core import factories as f
 from apps.notifications.models import Notification
@@ -22,8 +22,11 @@ def client_for(user):
 class AuthApiTests(TestCase):
     def test_register_login_profile_refresh_logout(self):
         c = APIClient()
+        # households cannot sign up themselves: their account is created with their bin by staff
         r = c.post("/api/auth/register/", {"username": "newhh", "password": "Strong#Pass99", "email": "n@example.com"}, format="json")
-        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.status_code, 403, r.content)
+        self.assertFalse(User.objects.filter(username="newhh").exists())
+        User.objects.create_user(username="newhh", password="Strong#Pass99", email="n@example.com", role=Role.HOUSEHOLD)
         r = c.post("/api/auth/login/", {"username": "newhh", "password": "Strong#Pass99"}, format="json")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data["user"]["role"], "HOUSEHOLD")
@@ -141,6 +144,7 @@ class EndToEndWorkflowTests(TestCase):
         hh = api.post("/api/households/", {
             "name": "Mukamana family", "contact_number": "+250788000111", "zone": zone["id"], "village": village.id,
             "latitude": "-1.944100", "longitude": "30.127000", "primary_user": hh_user.id,
+            "bin_perishable": True, "bin_non_perishable": True,
         }, format="json")
         self.assertEqual(hh.status_code, 201, hh.content)
         hh = hh.data

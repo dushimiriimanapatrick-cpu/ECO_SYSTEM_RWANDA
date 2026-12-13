@@ -18,4 +18,5 @@ urlpatterns = [
     path("bins/<int:pk>/", views.bin_detail, name="bin_detail"),
     path("requests/<int:pk>/", views.request_detail, name="request_detail"),
     path("manage/<slug:slug>/", views.resource, name="resource"),
+    path("manage/<slug:slug>/pdf/", views.resource_pdf, name="resource_pdf"),
 ]

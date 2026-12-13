@@ -47,17 +47,33 @@ def to_pdf(filename, title, headers, rows, summary=None):
         t = Table(data, hAlign="LEFT")
         t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.25, colors.grey), ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F5F7F6"))]))
         story += [t, Spacer(1, 0.5 * cm)]
-    data = [[h[1] for h in headers]] + [[_cell(r.get(h[0])) for h in headers] for r in rows]
+    from reportlab.lib.styles import ParagraphStyle
+    from xml.sax.saxutils import escape
+
+    # Cells are paragraphs so long text wraps inside the page instead of running off the edge.
+    body = ParagraphStyle("cell", parent=styles["Normal"], fontSize=7.5, leading=9)
+    head = ParagraphStyle("head", parent=body, textColor=colors.white, fontName="Helvetica-Bold")
+    data = [[Paragraph(escape(str(h[1])), head) for h in headers]]
+    data += [[Paragraph(escape(_cell(r.get(h[0]))), body) for h in headers] for r in rows]
     if len(data) == 1:
-        data.append(["No data for the selected filters"] + [""] * (len(headers) - 1))
-    table = Table(data, repeatRows=1)
+        data.append([Paragraph("No data for the selected filters", body)] + [""] * (len(headers) - 1))
+    col_width = doc.width / max(1, len(headers))
+    table = Table(data, repeatRows=1, colWidths=[col_width] * len(headers))
     table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), green), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTSIZE", (0, 0), (-1, -1), 8), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+        ("BACKGROUND", (0, 0), (-1, 0), green), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F5F7F6")]),
     ]))
     story.append(table)
-    doc.build(story)
+    story += [Spacer(1, 0.3 * cm), Paragraph(f"{len(rows)} record(s)", styles["Normal"])]
+
+    def footer(canvas, _doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.drawRightString(doc.pagesize[0] - 1.5 * cm, 0.8 * cm, f"ECOSMART RWANDA · {title} · page {canvas.getPageNumber()}")
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
     response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}.pdf"'
     return response

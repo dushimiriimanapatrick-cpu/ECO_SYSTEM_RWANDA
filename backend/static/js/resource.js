@@ -43,7 +43,7 @@
     const filters = (cfg.filters || []).map((f) => `<select class="form-select form-select-sm" data-filter="${f.name}" aria-label="${esc(f.label)}" ${f.source ? searchAttrs(f.source) : ""}>
         <option value="">${esc(f.label)}: all</option></select>`).join("");
     const toolbar = (cfg.toolbar || []).map((t, i) => `<button class="btn btn-sm btn-outline-secondary" data-toolbar="${i}"><i class="bi bi-${t.icon} me-1"></i>${esc(t.label)}</button>`).join("");
-    root.innerHTML = `
+    root.innerHTML = `${cfg.help ? `<p class="text-muted small mb-2"><i class="bi bi-info-circle me-1"></i>${esc(cfg.help)}</p>` : ""}
       <div class="eco-card">
         <div class="table-toolbar">
           <div class="input-group input-group-sm" style="max-width:280px">
@@ -53,6 +53,7 @@
           ${filters}
           <div class="ms-auto d-flex gap-2">
             ${toolbar}
+            <button class="btn btn-sm btn-outline-secondary" data-pdf title="Download this list as PDF (current filters, all pages)"><i class="bi bi-filetype-pdf me-1"></i>PDF</button>
             <button class="btn btn-sm btn-outline-secondary" data-refresh title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
             ${cfg.can_create && cfg.form ? `<button class="btn btn-sm btn-primary" data-create><i class="bi bi-plus-lg me-1"></i>New</button>` : ""}
           </div>
@@ -64,6 +65,10 @@
       </div>`;
     root.querySelector("[data-search]").addEventListener("input", debounce((e) => { state.search = e.target.value; state.page = 1; load(); }, 350));
     root.querySelector("[data-refresh]").addEventListener("click", load);
+    root.querySelector("[data-pdf]").addEventListener("click", () => {
+      const params = new URLSearchParams(Object.entries({ ...state.filters, search: state.search }).filter(([, v]) => v));
+      window.location.href = `/manage/${encodeURIComponent(cfg.slug)}/pdf/?${params}`;
+    });
     const create = root.querySelector("[data-create]");
     if (create) create.addEventListener("click", () => openForm(null));
     root.querySelectorAll("[data-toolbar]").forEach((b) => b.addEventListener("click", async () => {

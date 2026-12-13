@@ -61,8 +61,11 @@ def build_resources():
                 {"name": "email", "label": "E-mail", "type": "email"}, {"name": "phone_number", "label": "Phone"},
                 {"name": "role", "label": "Role", "type": "select", "options": choices(R), "required": True},
                 {"name": "zone", "label": "Working zone (location)", "type": "fk", "source": fk("/api/zones/?page_size=200"), "create_only": True,
-                 "help": "Required for waste collectors and households (a household account gets its household and both bins at once). "
+                 "help": "Required for waste collectors and households (a household account gets its household and bin(s) at once). "
                          "Also used for zone managers and main bin managers. Add more zones later in Zone assignment."},
+                {"name": "bin_perishable", "label": "Household only: give a PERISHABLE bin", "type": "bool", "default": True, "create_only": True},
+                {"name": "bin_non_perishable", "label": "Household only: give a NON-PERISHABLE bin", "type": "bool", "default": True,
+                 "create_only": True, "help": "A household account must get at least one bin. Ignored for other roles."},
                 {"name": "password", "label": "Initial password", "type": "password", "create_only": True, "required": True,
                  "help": "User must change it at first login."},
             ],
@@ -74,29 +77,48 @@ def build_resources():
         },
         "households": {
             "title": "Household management", "icon": "house-door", "api": "/api/households/", "view_roles": SUPERVISORS + [R.WASTE_COLLECTOR],
-            "create_roles": ADMINS, "edit_roles": ADMINS,
+            "create_roles": ADMINS + [R.ZONE_MANAGER], "edit_roles": ADMINS + [R.ZONE_MANAGER],
+            "help": "Households cannot sign up by themselves: the household, its sign-in account and its bin(s) are created "
+                    "here when the bin is handed over (zone managers: in their own zones). Only name, zone, bin(s) and account "
+                    "are needed now; fill in contact, village, address and GPS later with Edit. For an older household without "
+                    "an account or a bin, use the row menu: Create sign-in account / Give a bin.",
             "columns": [
                 {"field": "code", "label": "Household ID"}, {"field": "name", "label": "Household"},
                 {"field": "representative_name", "label": "Representative"}, {"field": "contact_number", "label": "Contact"},
                 {"field": "zone_name", "label": "Zone"}, {"field": "location_path", "label": "Location"},
+                {"field": "account_username_display", "label": "Sign-in account"}, {"field": "bin_types", "label": "Bins", "type": "list"},
                 {"field": "status", "label": "Status", "type": "badge"}, {"field": "registration_date", "label": "Registered", "type": "date"},
             ],
             "filters": [ZONE_FILTER, {"name": "status", "label": "Status", "options": choices(e["Household"].Status)}],
             "form": [
                 {"name": "name", "label": "Household name", "required": True},
                 {"name": "representative_name", "label": "Representative"},
-                {"name": "contact_number", "label": "Contact number", "required": True}, {"name": "email", "label": "E-mail", "type": "email"},
+                {"name": "contact_number", "label": "Contact number", "help": "Can be added later."}, {"name": "email", "label": "E-mail", "type": "email"},
                 {"name": "zone", "label": "Zone", "type": "fk", "source": fk("/api/zones/?page_size=200"), "required": True},
                 {"name": "village", "label": "Village", "type": "fk", "source": fk("/api/locations/villages/")},
                 {"name": "address_line", "label": "Address / landmark"},
                 {"name": "latitude", "label": "GPS latitude", "type": "decimal", "step": "0.000001"},
                 {"name": "longitude", "label": "GPS longitude", "type": "decimal", "step": "0.000001"},
-                {"name": "primary_user", "label": "Household user account", "type": "fk", "create_only": True,
-                 "source": fk("/api/users/?role=HOUSEHOLD&page_size=200", "full_name")},
-                {"name": "provision_bins", "label": "Create perishable + non-perishable bins", "type": "bool", "default": True, "create_only": True},
+                {"name": "bin_perishable", "label": "Give a PERISHABLE bin (food, organic waste)", "type": "bool", "default": True, "create_only": True},
+                {"name": "bin_non_perishable", "label": "Give a NON-PERISHABLE bin (plastic, paper, glass, metal)", "type": "bool", "default": True,
+                 "create_only": True, "help": "At least one bin is required."},
+                {"name": "account_username", "label": "Sign-in username for the household (mobile app)", "create_only": True,
+                 "required": True, "help": "The household signs in to the app with this username."},
+                {"name": "account_password", "label": "First password", "type": "password", "create_only": True, "required": True,
+                 "help": "Give it to the household; they must change it at first sign-in."},
             ],
             "actions": [
                 {"label": "Bins", "icon": "trash3", "url": "/manage/bins/?household={id}"},
+                {"label": "Give a bin", "icon": "plus-square", "path": "provision-bins", "roles": ADMINS + [R.ZONE_MANAGER],
+                 "help": "Hand over a bin to this household. A bin of a type it already has is not duplicated.",
+                 "fields": [{"name": "waste_type", "label": "Bin", "type": "select", "required": True, "options": [
+                     {"value": "PERISHABLE", "label": "Perishable (food, organic)"},
+                     {"value": "NON_PERISHABLE", "label": "Non-perishable (plastic, paper, glass, metal)"}]}]},
+                {"label": "Create sign-in account", "icon": "person-plus", "path": "create-account", "roles": ADMINS + [R.ZONE_MANAGER],
+                 "show_if": {"has_account": False},
+                 "help": "For a household created earlier without an account. The household must change the password at first sign-in.",
+                 "fields": [{"name": "username", "label": "Username", "required": True},
+                            {"name": "password", "label": "First password", "type": "password", "required": True}]},
                 {"label": "Assign collector", "icon": "person-check", "path": "assign-collector", "roles": ADMINS,
                  "help": "Only collectors working in this household's zone are listed. The collector gets the household's "
                          "collection requests automatically when a bin is full.",
@@ -123,8 +145,8 @@ def build_resources():
         "household-registrations": {
             "title": "Household registrations", "icon": "person-plus", "api": "/api/household-registrations/",
             "view_roles": SUPERVISORS,
-            "help": "Households that signed up in the mobile app. Approve creates the household, links the account and creates "
-                    "both bins; full bins then go to the bin's or zone's collector automatically.",
+            "help": "Older sign-ups from the mobile app (self sign-up is now turned off: new households are created in "
+                    "Household management). Approve creates the household, links the account and creates the chosen bins.",
             "columns": [
                 {"field": "code", "label": "Registration"}, {"field": "submitted_at", "label": "Sent", "type": "datetime"},
                 {"field": "household_name", "label": "Household"}, {"field": "representative_name", "label": "Representative"},
@@ -147,7 +169,9 @@ def build_resources():
                      {"name": "address_line", "label": "House / street / landmark"},
                      {"name": "latitude", "label": "GPS latitude", "type": "decimal", "step": "0.000001"},
                      {"name": "longitude", "label": "GPS longitude", "type": "decimal", "step": "0.000001"},
-                     {"name": "provision_bins", "label": "Create perishable + non-perishable bins", "type": "bool", "default": True},
+                     {"name": "bin_perishable", "label": "Give a PERISHABLE bin", "type": "bool", "default": True},
+                     {"name": "bin_non_perishable", "label": "Give a NON-PERISHABLE bin", "type": "bool", "default": True,
+                      "help": "At least one bin is required."},
                      {"name": "collector", "label": "Responsible waste collector (optional)", "type": "fk", "source": fk("/api/users/?role=WASTE_COLLECTOR&is_active=true&zone={zone}&page_size=200", "full_name"),
                       "help": "Must work in the zone chosen above. Empty: the zone's collectors get this household's full bins automatically."},
                  ]},

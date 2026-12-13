@@ -65,6 +65,13 @@ class RegisterView(generics.CreateAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
 
+    SIGNUP_CLOSED = ("Households cannot create an account themselves. Your account is created by the zone manager or "
+                     "administrator when your bin is delivered; they give you your username and first password.")
+
+    def post(self, request, *args, **kwargs):
+        # Self sign-up is closed: households are created with their bin(s) and account in Household management.
+        return Response({"detail": self.SIGNUP_CLOSED}, status=status.HTTP_403_FORBIDDEN)
+
     def perform_create(self, serializer):
         from apps.notifications import services as notify
 

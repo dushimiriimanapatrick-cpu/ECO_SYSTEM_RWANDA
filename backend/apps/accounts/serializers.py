@@ -24,12 +24,15 @@ class UserSerializer(serializers.ModelSerializer):
     zone = ZoneField(write_only=True, required=False, allow_null=True,
                      help_text="Working zone (location) of a collector / zone manager / main bin manager; more zones via Zone assignment")
     zone_names = serializers.SerializerMethodField()
+    # HOUSEHOLD accounts only: the bin(s) handed over with the account (at least one).
+    bin_perishable = serializers.BooleanField(write_only=True, required=False, default=True)
+    bin_non_perishable = serializers.BooleanField(write_only=True, required=False, default=True)
 
     class Meta:
         model = User
         fields = ["id", "username", "email", "first_name", "last_name", "full_name", "phone_number", "role",
                   "is_active", "suspended_reason", "must_change_password", "last_login", "date_joined", "profile", "password",
-                  "zone", "zone_names"]
+                  "zone", "zone_names", "bin_perishable", "bin_non_perishable"]
         read_only_fields = ["last_login", "date_joined"]
 
     def get_zone_names(self, obj):
@@ -51,7 +54,10 @@ class UserSerializer(serializers.ModelSerializer):
         if self.instance is None and attrs.get("role") == Role.WASTE_COLLECTOR and not attrs.get("zone"):
             raise serializers.ValidationError({"zone": "A waste collector needs a working zone (location)."})
         if self.instance is None and attrs.get("role") == Role.HOUSEHOLD and not attrs.get("zone"):
-            raise serializers.ValidationError({"zone": "Choose the household's zone: its two bins are created with the account."})
+            raise serializers.ValidationError({"zone": "Choose the household's zone: its bin(s) are created with the account."})
+        if self.instance is None and attrs.get("role") == Role.HOUSEHOLD and not (
+                attrs.get("bin_perishable", True) or attrs.get("bin_non_perishable", True)):
+            raise serializers.ValidationError({"bin_perishable": "Give the household at least one bin: perishable, non-perishable or both."})
         if attrs.get("password"):
             validate_password(attrs["password"])
         return attrs
@@ -62,6 +68,7 @@ class UserSerializer(serializers.ModelSerializer):
         profile = validated.pop("profile", None)
         password = validated.pop("password")
         zone = validated.pop("zone", None)
+        bins = {"bin_perishable": validated.pop("bin_perishable", True), "bin_non_perishable": validated.pop("bin_non_perishable", True)}
         user = User(**validated)
         user.set_password(password)
         user.must_change_password = True
@@ -81,10 +88,12 @@ class UserSerializer(serializers.ModelSerializer):
 
             actor = getattr(self.context.get("request"), "user", None)
             reg = registration.submit(user, {"zone": zone}, actor=actor, notify_staff=False)
-            self.household = registration.approve(reg, actor, data={}, request=self.context.get("request"))
+            self.household = registration.approve(reg, actor, data=bins, request=self.context.get("request"))
         return user
 
     def update(self, instance, validated):
+        validated.pop("bin_perishable", None)
+        validated.pop("bin_non_perishable", None)
         validated.pop("zone", None)  # change zones with Zone assignment (keeps the history)
         profile = validated.pop("profile", None)
         password = validated.pop("password", None)

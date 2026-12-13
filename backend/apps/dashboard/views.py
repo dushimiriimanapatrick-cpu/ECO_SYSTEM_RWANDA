@@ -69,6 +69,20 @@ def resource(request, slug):
 
 
 @login_required
+def resource_pdf(request, slug):
+    """The table of /manage/<slug>/ as a printable PDF (same filters and search, all pages)."""
+    from .export import resource_pdf as export_pdf
+
+    config = resources_for(request.user).get(slug)
+    if config is None:
+        if slug in build_resources():
+            raise PermissionDenied
+        raise Http404
+    audit("export.pdf", actor=request.user, changes={"table": slug})
+    return export_pdf(request, slug, config)
+
+
+@login_required
 def iot_monitor(request):
     _require(request, SUPERVISORS + [Role.MAIN_BIN_MANAGER])
     return render(request, "dashboard/iot_monitor.html", {

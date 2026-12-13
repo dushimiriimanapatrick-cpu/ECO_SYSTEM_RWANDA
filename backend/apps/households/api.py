@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -7,7 +8,7 @@ from apps.audit.services import audit
 from apps.bins.services import provision_household_bins
 from apps.core import scoping
 from apps.zones.fields import VillageField, ZoneField
-from apps.core.permissions import SUPERVISOR_ROLES, HasRole, IsAdminRole, ReadScopedWriteAdmin
+from apps.core.permissions import SUPERVISOR_ROLES, HasRole, IsAdminRole, ReadScopedWriteRoles
 
 from . import registration
 from .models import Household, HouseholdMember, HouseholdRegistration
@@ -35,18 +36,44 @@ class HouseholdSerializer(serializers.ModelSerializer):
     sector = serializers.CharField(source="sector.name", read_only=True, default=None)
     cell = serializers.CharField(source="cell.name", read_only=True, default=None)
     village_name = serializers.CharField(source="village.name", read_only=True, default=None)
-    provision_bins = serializers.BooleanField(write_only=True, required=False, default=True)
+    # Creating a household = handing over its bin(s): the bins and the household's sign-in account are
+    # created together (households cannot sign up by themselves).
+    bin_perishable = serializers.BooleanField(write_only=True, required=False, default=False)
+    bin_non_perishable = serializers.BooleanField(write_only=True, required=False, default=False)
+    account_username = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=150)
+    account_password = serializers.CharField(write_only=True, required=False, allow_blank=True, style={"input_type": "password"})
     primary_user = serializers.PrimaryKeyRelatedField(
         write_only=True, required=False, allow_null=True,
         queryset=User.objects.filter(role=Role.HOUSEHOLD),
     )
+    has_account = serializers.SerializerMethodField()
+    account_username_display = serializers.SerializerMethodField()
+    bin_types = serializers.SerializerMethodField()
 
     class Meta:
         model = Household
         fields = ["id", "code", "name", "representative_name", "contact_number", "email", "zone", "zone_name", "village",
                   "village_name", "province", "district", "sector", "cell", "location_path", "address_line", "latitude",
-                  "longitude", "registration_date", "status", "provision_bins", "primary_user", "created_at"]
+                  "longitude", "registration_date", "status", "bin_perishable", "bin_non_perishable", "account_username",
+                  "account_password", "primary_user", "has_account", "account_username_display", "bin_types", "created_at"]
         read_only_fields = ["code", "registration_date"]
+        # Only the essentials are needed at creation; contact, village, address and GPS can be filled in later.
+        extra_kwargs = {"contact_number": {"required": False, "allow_blank": True}}
+
+    def _member(self, obj):
+        return next((m for m in obj.members.all() if m.is_active), None)
+
+    def get_has_account(self, obj):
+        return self._member(obj) is not None
+
+    def get_account_username_display(self, obj):
+        m = self._member(obj)
+        return m.user.username if m else None
+
+    def get_bin_types(self, obj):
+        from apps.bins.models import WasteType
+
+        return [WasteType(t).label for t in sorted({b.waste_type for b in obj.bins.all() if b.is_active})]
 
     def get_location_path(self, obj):
         return obj.village.full_path if obj.village_id else ""
@@ -58,25 +85,63 @@ class HouseholdSerializer(serializers.ModelSerializer):
         if lat is not None and not (-3.0 <= float(lat) <= -1.0 and 28.8 <= float(lng) <= 31.0):
             # Rwanda bounding box; expansion to other countries can relax this check.
             raise serializers.ValidationError({"latitude": "Coordinates are outside Rwanda."})
+        request = self.context.get("request")
+        actor = getattr(request, "user", None)
+        zone = attrs.get("zone")
+        if actor is not None and zone is not None and not actor.is_monitor_role:
+            if zone.id not in (scoping.zone_ids_for(actor) or []):
+                raise serializers.ValidationError({"zone": "You can only manage households in your own zones."})
+        if self.instance is None:
+            self._validate_new(attrs)
         return attrs
 
+    def _validate_new(self, attrs):
+        from django.contrib.auth.password_validation import validate_password
+
+        if not (attrs.get("bin_perishable") or attrs.get("bin_non_perishable")):
+            raise serializers.ValidationError({"bin_perishable": "Give the household at least one bin: perishable, non-perishable or both."})
+        username = (attrs.get("account_username") or "").strip()
+        if attrs.get("primary_user") is None:
+            if not username:
+                raise serializers.ValidationError({"account_username": "Create the household's sign-in account (username and password)."})
+            if User.objects.filter(username__iexact=username).exists():
+                raise serializers.ValidationError({"account_username": "This username is already taken."})
+            if not attrs.get("account_password"):
+                raise serializers.ValidationError({"account_password": "Set a first password for the household's account."})
+            try:
+                validate_password(attrs["account_password"])
+            except Exception as exc:  # django ValidationError -> DRF error on the field
+                raise serializers.ValidationError({"account_password": list(getattr(exc, "messages", [str(exc)]))})
+        attrs["account_username"] = username
+
+    @transaction.atomic
     def create(self, validated):
-        provision = validated.pop("provision_bins", True)
+        from apps.bins.models import WasteType
+        from apps.iot.services import ensure_virtual_sensors
+
+        actor = getattr(self.context.get("request"), "user", None)
+        waste_types = [t for t, wanted in ((WasteType.PERISHABLE, validated.pop("bin_perishable", False)),
+                                           (WasteType.NON_PERISHABLE, validated.pop("bin_non_perishable", False))) if wanted]
+        username = validated.pop("account_username", "")
+        password = validated.pop("account_password", "")
         primary_user = validated.pop("primary_user", None)
         household = Household.objects.create(**validated)
-        if primary_user:
-            HouseholdMember.objects.create(household=household, user=primary_user, is_primary=True)
-            registration.link_existing(primary_user, household, getattr(self.context.get("request"), "user", None))
-        if provision:
-            from apps.iot.services import ensure_virtual_sensors
-
-            actor = getattr(self.context.get("request"), "user", None)
-            ensure_virtual_sensors(provision_household_bins(household, actor=actor), actor=actor)
+        if primary_user is None:
+            first, _, last = (household.representative_name or household.name).partition(" ")
+            primary_user = User(username=username, role=Role.HOUSEHOLD, first_name=first[:150], last_name=last[:150],
+                                email=household.email or "", phone_number=household.contact_number or "")
+            primary_user.set_password(password)
+            primary_user.must_change_password = True  # the household chooses its own password at first sign-in
+            primary_user.save()
+            audit("user.created", actor=actor, obj=primary_user, changes={"role": Role.HOUSEHOLD, "household": household.code})
+        HouseholdMember.objects.create(household=household, user=primary_user, is_primary=True)
+        registration.link_existing(primary_user, household, actor)
+        ensure_virtual_sensors(provision_household_bins(household, actor=actor, waste_types=waste_types), actor=actor)
         return household
 
     def update(self, instance, validated):
-        validated.pop("provision_bins", None)
-        validated.pop("primary_user", None)
+        for name in ("bin_perishable", "bin_non_perishable", "account_username", "account_password", "primary_user"):
+            validated.pop(name, None)
         if "zone" in validated and validated["zone"] != instance.zone:
             from apps.collections.models import CollectionRequest
 
@@ -88,14 +153,15 @@ class HouseholdSerializer(serializers.ModelSerializer):
 
 class HouseholdViewSet(viewsets.ModelViewSet):
     serializer_class = HouseholdSerializer
-    permission_classes = [ReadScopedWriteAdmin]
+    permission_classes = [ReadScopedWriteRoles]
+    write_roles = (Role.SUPER_ADMIN, Role.ADMIN, Role.ZONE_MANAGER)  # zone managers: their own zones (checked in the serializer)
     filterset_fields = ["zone", "status", "village"]
     search_fields = ["name", "code", "representative_name", "contact_number", "address_line"]
     ordering_fields = ["name", "registration_date", "code"]
     http_method_names = ["get", "post", "put", "patch", "head", "options"]
 
     def get_queryset(self):
-        return scoping.households(self.request.user)
+        return scoping.households(self.request.user).prefetch_related("members__user", "bins")
 
     def perform_create(self, serializer):
         hh = serializer.save(registered_by=self.request.user)
@@ -113,15 +179,50 @@ class HouseholdViewSet(viewsets.ModelViewSet):
         qs = scoping.bins(request.user).filter(household=household, is_active=True)
         return Response(BinSerializer(qs, many=True, context={"request": request}).data)
 
-    @action(detail=True, methods=["post"], permission_classes=[IsAdminRole], url_path="provision-bins")
+    @action(detail=True, methods=["post"], url_path="provision-bins")
     def provision_bins(self, request, pk=None):
+        """Give the household a bin: ``waste_type`` PERISHABLE, NON_PERISHABLE or empty for both."""
         from apps.bins.api import BinSerializer
-
-        bins = provision_household_bins(self.get_object(), actor=request.user)
+        from apps.bins.models import WasteType
         from apps.iot.services import ensure_virtual_sensors
 
+        wanted = request.data.get("waste_type") or ""
+        if wanted and wanted not in WasteType.values:
+            return Response({"waste_type": ["Choose PERISHABLE or NON_PERISHABLE."]}, status=status.HTTP_400_BAD_REQUEST)
+        bins = provision_household_bins(self.get_object(), actor=request.user, waste_types=[wanted] if wanted else None)
         ensure_virtual_sensors(bins, actor=request.user)
         return Response(BinSerializer(bins, many=True, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="create-account")
+    def create_account(self, request, pk=None):
+        """Create the sign-in account of an existing household that has none yet."""
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        hh = self.get_object()
+        if hh.members.filter(is_active=True).exists():
+            return Response({"detail": "This household already has a sign-in account."}, status=status.HTTP_400_BAD_REQUEST)
+        username = (request.data.get("username") or "").strip()
+        password = request.data.get("password") or ""
+        if not username:
+            return Response({"username": ["Enter a username."]}, status=status.HTTP_400_BAD_REQUEST)
+        if User.objects.filter(username__iexact=username).exists():
+            return Response({"username": ["This username is already taken."]}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            validate_password(password)
+        except DjangoValidationError as exc:
+            return Response({"password": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+        with transaction.atomic():
+            first, _, last = (hh.representative_name or hh.name).partition(" ")
+            user = User(username=username, role=Role.HOUSEHOLD, first_name=first[:150], last_name=last[:150],
+                        email=hh.email or "", phone_number=hh.contact_number or "", must_change_password=True)
+            user.set_password(password)
+            user.save()
+            HouseholdMember.objects.create(household=hh, user=user, is_primary=True)
+            registration.link_existing(user, hh, request.user)
+        audit("user.created", actor=request.user, obj=user, changes={"role": Role.HOUSEHOLD, "household": hh.code})
+        return Response({"detail": f"Account '{username}' created for {hh.name}. They must change the password at first sign-in."},
+                        status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], permission_classes=[IsAdminRole], url_path="assign-collector")
     def assign_collector(self, request, pk=None):
@@ -203,7 +304,8 @@ class ApproveRegistrationSerializer(serializers.Serializer):
     address_line = serializers.CharField(required=False, allow_blank=True, max_length=255)
     latitude = serializers.DecimalField(required=False, allow_null=True, max_digits=9, decimal_places=6)
     longitude = serializers.DecimalField(required=False, allow_null=True, max_digits=9, decimal_places=6)
-    provision_bins = serializers.BooleanField(required=False, default=True)
+    bin_perishable = serializers.BooleanField(required=False, default=True)
+    bin_non_perishable = serializers.BooleanField(required=False, default=True)
     collector = serializers.PrimaryKeyRelatedField(required=False, allow_null=True, queryset=User.objects.all(),
                                                    help_text="Optional collector responsible for the new bins")
 

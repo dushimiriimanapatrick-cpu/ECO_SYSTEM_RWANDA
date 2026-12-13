@@ -242,10 +242,10 @@ DEFAULT_HOUSEHOLD_BIN = {"max_weight_kg": Decimal("40"), "height_cm": Decimal("6
 
 
 @transaction.atomic
-def provision_household_bins(household, actor=None, **overrides):
-    """Create (or return existing) one perishable and one non-perishable bin for a household."""
+def provision_household_bins(household, actor=None, waste_types=None, **overrides):
+    """Create (or return existing) household bins: by default one perishable and one non-perishable."""
     created = []
-    for waste_type in (WasteType.PERISHABLE, WasteType.NON_PERISHABLE):
+    for waste_type in (waste_types or (WasteType.PERISHABLE, WasteType.NON_PERISHABLE)):
         existing = household.bins.filter(waste_type=waste_type, is_active=True).first()
         if existing:
             created.append(existing)
