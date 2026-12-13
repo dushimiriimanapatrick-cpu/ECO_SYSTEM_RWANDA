@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Development / LAN testing: plain HTTP allowed to any host, so a real phone can reach the
+     Django dev server on the computer's Wi-Fi IP (e.g. http://192.168.1.20:8000), which changes
+     from network to network. Used by debug/profile builds, and by release builds only when
+     ecosmart.allowCleartextHttp=true in android/gradle.properties. Production uses HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

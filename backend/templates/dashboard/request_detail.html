@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block heading %}<i class="bi bi-clipboard-check me-2 text-eco"></i>Collection request {{ req.code }}{% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="eco-card mb-3">
+      <div class="card-header-eco"><h2>Details</h2><div id="actions" class="d-flex gap-2 flex-wrap"></div></div>
+      <div class="card-body-eco">
+        <div class="row small g-3">
+          <div class="col-md-6"><div class="text-muted">Status</div><div class="fs-5" id="statusBadge"></div></div>
+          <div class="col-md-6"><div class="text-muted">Priority</div><div class="fs-5" id="prioBadge"></div></div>
+          <div class="col-md-6"><div class="text-muted">Household</div><div class="fw-semibold">{{ req.household.name }} ({{ req.household.code }})</div><div>{{ req.household.address_line }}</div></div>
+          <div class="col-md-6"><div class="text-muted">Bin</div><a class="fw-semibold" href="{% url 'dashboard:bin_detail' req.bin_id %}">{{ req.bin.code }}</a> · {{ req.get_waste_type_display }}</div>
+          <div class="col-md-6"><div class="text-muted">Zone</div>{{ req.zone.name }}</div>
+          <div class="col-md-6"><div class="text-muted">Collector</div>{{ req.assigned_collector.display_name|default:"Not assigned" }}</div>
+          <div class="col-md-6"><div class="text-muted">At request</div>{{ req.fill_level_at_request }}% · {{ req.weight_at_request_kg }} kg <span class="text-muted">({{ req.get_trigger_display }})</span></div>
+          <div class="col-md-6"><div class="text-muted">Deadline</div>{{ req.deadline|default:"—" }} {% if req.is_delayed %}<span class="badge badge-status st-red">Delayed</span>{% endif %}</div>
+          {% if req.status_reason %}<div class="col-12"><div class="text-muted">Reason</div>{{ req.status_reason }}</div>{% endif %}
+          {% if req.notes %}<div class="col-12"><div class="text-muted">Notes</div>{{ req.notes|linebreaksbr }}</div>{% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="row g-3">
+      <div class="col-md-6"><div class="eco-card h-100"><div class="card-header-eco"><h2>Collection record</h2></div><div class="card-body-eco small">
+        {% if record %}
+          <div class="fs-4 fw-bold">{{ record.weight_kg }} kg</div>
+          <div class="text-muted mb-2">{{ record.get_weight_source_display }}{% if record.sensor_weight_kg is not None %} · sensor {{ record.sensor_weight_kg }} kg{% endif %}</div>
+          <div>Collected {{ record.collected_at }}</div><div class="text-muted">Synced {{ record.synced_at }}</div>
+          <div class="mt-2">{% if record.qr_verified %}<span class="badge badge-status st-green"><i class="bi bi-qr-code"></i> QR verified</span>{% endif %}</div>
+          {% if record.notes %}<p class="mt-2 mb-0">{{ record.notes }}</p>{% endif %}
+        {% else %}<div class="empty-state py-3"><i class="bi bi-basket"></i>Not collected yet</div>{% endif %}
+      </div></div></div>
+      <div class="col-md-6"><div class="eco-card h-100"><div class="card-header-eco"><h2>Transfer to main bin</h2></div><div class="card-body-eco small">
+        {% if transfer %}
+          <div class="fs-4 fw-bold">{{ transfer.weight_kg }} kg</div>
+          <div>{{ transfer.code }} → <a href="{% url 'dashboard:bin_detail' transfer.destination_main_bin_id %}">{{ transfer.destination_main_bin.code }}</a></div>
+          <div class="text-muted">{{ transfer.transferred_at }}</div>
+        {% else %}<div class="empty-state py-3"><i class="bi bi-arrow-left-right"></i>No transfer recorded</div>{% endif %}
+        {% if req.verification_reading %}<hr><div><i class="bi bi-patch-check text-eco"></i> Verified by reading at {{ req.verification_reading.recorded_at }}: {{ req.verification_reading.fill_level_percent }}%</div>{% endif %}
+      </div></div></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="eco-card mb-3"><div class="card-header-eco"><h2>Timeline</h2></div><div class="card-body-eco">
+      <ul class="timeline">{% for label, when, icon in timeline %}<li><span class="tl-icon"><i class="bi bi-{{ icon }}"></i></span><div class="fw-semibold small">{{ label }}</div><div class="small text-muted">{{ when }}</div></li>{% endfor %}</ul>
+    </div></div>
+    <div class="eco-card"><div class="card-header-eco"><h2>Assignment history</h2></div><div class="card-body-eco small">
+      {% for t in req.tasks.all %}<div class="d-flex justify-content-between border-bottom py-1"><span>{{ t.collector.display_name }}{% if t.auto_assigned %} <span class="text-muted">(auto)</span>{% endif %}</span><span class="badge badge-status st-gray">{{ t.status }}</span></div>
+      {% empty %}<div class="text-muted">No assignments.</div>{% endfor %}
+    </div></div>
+  </div>
+</div>
+{{ actions|json_script:"req-actions" }}{{ req.pk|json_script:"req-id" }}
+{% endblock %}
+{% block scripts %}
+<script>
+(async function () {
+  const { api, badge, toast, confirmDialog, esc } = Eco;
+  const id = JSON.parse(document.getElementById("req-id").textContent);
+  const actions = JSON.parse(document.getElementById("req-actions").textContent).filter((a) => !a.url);
+  let req = await api(`/api/collections/requests/${id}/`);
+  async function run(a) {
+    const url = `/api/collections/requests/${id}/${a.path}/`;
+    const exec = async (body) => { await api(url, { method: "POST", body }); toast(`${a.label}: done.`); setTimeout(() => location.reload(), 600); };
+    try {
+      if (a.fields) {
+        await Eco.forms.modalForm({ title: a.label, fields: a.fields, row: req, submitText: a.label, onSubmit: exec });
+        return;
+      }
+      if (!(await confirmDialog(a.confirm || `${a.label}?`, { danger: a.kind === "danger", okText: a.label }))) return;
+      await exec({});
+    } catch (e) { toast(e.detail, "danger"); }
+  }
+  function render() {
+    document.getElementById("statusBadge").innerHTML = badge(req.status);
+    document.getElementById("prioBadge").innerHTML = badge(req.priority);
+    const box = document.getElementById("actions");
+    box.innerHTML = "";
+    actions.filter((a) => !a.show_if || Object.entries(a.show_if).every(([k, w]) => (Array.isArray(w) ? w.includes(req[k]) : req[k] === w))).forEach((a) => {
+      const b = document.createElement("button");
+      b.className = `btn btn-sm ${a.kind === "danger" ? "btn-outline-danger" : "btn-outline-primary"}`;
+      b.innerHTML = `<i class="bi bi-${a.icon} me-1"></i>${esc(a.label)}`;
+      b.addEventListener("click", () => run(a));
+      box.appendChild(b);
+    });
+  }
+  render();
+})();
+</script>
+{% endblock %}

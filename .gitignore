@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+backend/staticfiles/
+backend/media/
+.coverage
+htmlcov/
+
+# Secrets – never commit
+.env
+*.pem
+*.key
+*.crt
+!iot/mqtt/certs/README.md
+backend/secrets/
+firebase-service-account*.json
+google-services.json
+GoogleService-Info.plist
+iot/firmware/**/secrets.h
+iot/mqtt/config/passwd
+iot/mqtt/config/acl
+
+# Flutter / Dart
+mobile/ecosmart_app/.dart_tool/
+mobile/ecosmart_app/build/
+mobile/ecosmart_app/.flutter-plugins*
+mobile/ecosmart_app/android/local.properties
+mobile/ecosmart_app/android/key.properties
+*.jks
+
+# IDE / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+iot/simulation/devices.local.json
+
+# Stray build-error logs
+docs/*.log

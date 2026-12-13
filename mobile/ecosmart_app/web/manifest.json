@@ -1,0 +1,35 @@
+{
+    "name": "ECO SMART RWANDA",
+    "short_name": "ECO SMART",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#14532D",
+    "theme_color": "#14532D",
+    "description": "Smart waste collection and monthly payments",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block heading %}{{ role_label }} dashboard{% endblock %}
+{% block content %}
+<div class="alert alert-light border d-flex gap-2 align-items-center small"><i class="bi bi-phone text-eco fs-5"></i>
+  The ECOSMART mobile app is the main tool for your role (notifications, offline actions{% if request.user.role == 'WASTE_COLLECTOR' %}, QR scanning{% endif %}). This page shows the same live data.</div>
+<div id="fieldRoot"><div class="eco-card p-4"><div class="skeleton mb-2"></div><div class="skeleton mb-2"></div><div class="skeleton"></div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async function () {
+  const { api, esc, badge, fillBar, kg, fmtDate, toast } = Eco;
+  const root = document.getElementById("fieldRoot");
+  const binCard = (b) => `<div class="col-md-6 col-xl-4"><div class="eco-card device-tile ${b.color_state} p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start gap-2"><div><div class="fw-bold">${esc(b.code)}</div><div class="small text-muted">${esc(b.category === "MAIN" ? b.collection_point_name : b.label || b.household_name)}</div></div>${badge(b.waste_type)}</div>
+      <div class="row mt-3 g-2 text-center"><div class="col"><div class="gauge">${parseFloat(b.fill_level_percent).toFixed(0)}%</div><div class="small text-muted">Fill level</div></div>
+      <div class="col"><div class="gauge">${parseFloat(b.current_weight_kg).toFixed(1)}</div><div class="small text-muted">kg</div></div></div>
+      <div class="mt-2">${fillBar(b.fill_level_percent)}</div>
+      <div class="d-flex justify-content-between mt-2 small"><span>${badge(b.status)}</span><span class="text-muted">${b.last_reading_at ? Eco.timeAgo(b.last_reading_at) : "no reading yet"}</span></div>
+      <a href="/bins/${b.id}/" class="stretched-link" aria-label="Open ${esc(b.code)}"></a></div></div>`;
+  const reqRow = (r) => `<tr><td><a href="/requests/${r.id}/" class="fw-semibold">${esc(r.code)}</a></td><td>${esc(r.household_name)}<div class="small text-muted">${esc(r.household_address || "")}</div></td>
+      <td>${badge(r.waste_type)}</td><td>${fillBar(r.current_fill_level)}</td><td>${badge(r.priority)}</td><td>${badge(r.status)}</td><td class="small">${fmtDate(r.deadline)}</td></tr>`;
+  const truckRow = (r) => `<tr><td class="fw-semibold">${esc(r.code)}</td><td>${esc(r.main_bin_code)}<div class="small text-muted">${esc(r.collection_point_name)}</div></td>
+      <td>${kg(r.weight_at_request_kg)}</td><td>${badge(r.status)}</td><td>${esc(r.vehicle_registration || "—")}</td><td>${esc(r.driver_name || "—")}</td></tr>`;
+  const table = (title, head, rows, empty) => `<div class="eco-card mb-3"><div class="card-header-eco"><h2>${title}</h2></div><div class="table-responsive"><table class="table eco-table">
+      <thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${head.length}"><div class="empty-state py-4"><i class="bi bi-inbox"></i>${empty}</div></td></tr>`}</tbody></table></div></div>`;
+  async function render(first) {
+  try {
+    const d = await api("/api/dashboard/summary/");
+    let html = "";
+    if (d.role === "HOUSEHOLD") {
+      const b = d.billing;
+      if (b) {
+        const tones = { overdue: "danger", reminder: "warning", due: "info", none: "success" };
+        const icons = { overdue: "exclamation-octagon-fill", reminder: "bell-fill", due: "receipt", none: "check-circle-fill" };
+        const rwf = (v) => `${Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 })} RWF`;
+        html += `<div class="alert alert-${tones[b.alert]} d-flex flex-wrap gap-3 align-items-center mb-4" role="${b.alert === "overdue" ? "alert" : "status"}">
+          <i class="bi bi-${icons[b.alert]} fs-3"></i>
+          <div class="flex-grow-1"><div class="fw-bold">${esc(b.alert_title)}</div><div class="small">${esc(b.alert_message)}</div>
+            <div class="small mt-1">Monthly fee for ${esc(b.zone.name)}: <strong>${rwf(b.monthly_fee)}</strong>${Number(b.outstanding_amount) > 0 ? ` · Outstanding: <strong>${rwf(b.outstanding_amount)}</strong>` : ""}</div></div>
+          <a class="btn btn-${b.alert === "none" ? "outline-success" : tones[b.alert] === "info" ? "primary" : tones[b.alert]}" href="/manage/bills/">${b.alert === "none" ? "View bills" : "Pay now"}</a></div>`;
+      }
+      html += `<h2 class="fs-5 fw-bold mb-3">My bins</h2><div class="row g-3 mb-4">${(d.bins || []).map(binCard).join("") || '<div class="col-12"><div class="eco-card empty-state"><i class="bi bi-house-x"></i>Your account is not yet linked to a household. Contact your administrator.</div></div>'}</div>`;
+      html += table("Current collection request", ["Request", "Household", "Category", "Fill", "Priority", "Status", "Deadline"], d.open_requests.map(reqRow).join(""),
+        "No collection in progress");
+      const recent = d.recent_collections || [];
+      const histRow = (r) => `<tr><td><a href="/requests/${r.id}/" class="fw-semibold">${esc(r.code)}</a></td><td>${badge(r.waste_type)}</td>
+          <td>${esc(r.collector_name || "—")}</td><td>${r.record ? kg(r.record.weight_kg) : "—"}</td><td class="small">${fmtDate(r.collected_at)}</td><td>${badge("COLLECTED")}</td></tr>`;
+      html += table(`Recently collected <a href="/manage/collection-history/" class="small fw-normal ms-2">Full collection history</a>`,
+        ["Request", "Category", "Collector", "Weight", "Collected", "Status"], recent.map(histRow).join(""), "Collected requests appear here and in Collection history");
+      html += table("Collection schedule", ["Day", "Time", "Category"], d.schedule.map((s) => `<tr><td>${esc(s.weekday_name)}</td><td>${esc(s.start_time.slice(0, 5))}–${esc(s.end_time.slice(0, 5))}</td><td>${badge(s.waste_type)}</td></tr>`).join(""), "No schedule published");
+    } else if (d.role === "WASTE_COLLECTOR") {
+      html += `<div class="row g-3 mb-3"><div class="col-md-4"><div class="eco-card kpi tone-orange"><div class="kpi-icon"><i class="bi bi-list-task"></i></div><div><div class="kpi-value">${d.tasks.length}</div><div class="kpi-label">Open tasks</div></div></div></div>
+        <div class="col-md-4"><div class="eco-card kpi tone-green"><div class="kpi-icon"><i class="bi bi-check2-all"></i></div><div><div class="kpi-value">${d.completed_today}</div><div class="kpi-label">Completed today</div></div></div></div>
+        <div class="col-md-4"><div class="eco-card kpi tone-blue"><div class="kpi-icon"><i class="bi bi-geo-alt"></i></div><div><div class="kpi-value fs-6">${d.zones.map((z) => esc(z.name)).join(", ") || "—"}</div><div class="kpi-label">Assigned zone(s)</div></div></div></div></div>`;
+      html += table("My collection tasks", ["Request", "Household", "Category", "Fill", "Priority", "Status", "Deadline"], d.tasks.map(reqRow).join(""), "No tasks assigned");
+      html += `<h2 class="fs-5 fw-bold mb-3">Main bins (transfer destinations)</h2><div class="row g-3">${d.main_bins.map(binCard).join("")}</div>`;
+    } else if (d.role === "MAIN_BIN_MANAGER") {
+      html += `<h2 class="fs-5 fw-bold mb-3">My main bins</h2><div class="row g-3 mb-4">${d.main_bins.map(binCard).join("") || '<div class="col-12"><div class="eco-card empty-state">No main bins assigned</div></div>'}</div>`;
+      html += table("Truck requests", ["Request", "Main bin", "Weight", "Status", "Truck", "Driver"], d.truck_requests.map(truckRow).join(""), "No open truck requests");
+    } else if (d.role === "DRIVER") {
+      const v = d.vehicle;
+      html += `<div class="eco-card p-3 mb-3"><div class="d-flex align-items-center gap-3"><i class="bi bi-truck-front fs-1 text-eco"></i><div>
+        <div class="fw-bold fs-5">${v ? esc(v.registration_number) : "No vehicle assigned"}</div>${v ? `<div class="text-muted small">${esc(v.vehicle_type)} · capacity ${kg(v.capacity_kg)} · ${badge(v.status)}</div>` : ""}</div></div></div>`;
+      html += table("My truck assignments", ["Request", "Main bin", "Weight", "Status", "Truck", "Driver"], d.assignments.map(truckRow).join(""), "No assignments");
+      html += table("Completed today", ["Request", "Main bin", "Weight", "Status", "Truck", "Driver"],
+        (d.completed_assignments || []).map((r) => truckRow(r).replace("<tr>", '<tr class="text-muted">')).join(""), "No completed trip today");
+    }
+    root.innerHTML = html;
+  } catch (e) { if (first) { root.innerHTML = `<div class="alert alert-danger">${esc(e.detail)}</div>`; toast(e.detail, "danger"); } }
+  }
+  await render(true);
+  setInterval(() => { if (!document.hidden) render(false); }, 20000);  // live bin levels / request status
+})();
+</script>
+{% endblock %}

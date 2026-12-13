@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% load static %}
+{% block heading %}<i class="bi bi-{{ config.icon }} me-2 text-eco"></i>{{ config.title }}{% endblock %}
+{% block content %}
+{% if geography %}
+  <ul class="nav nav-pills mb-3 small">
+    {% for g in geography %}<li class="nav-item"><a class="nav-link {% if g == slug %}active bg-eco{% endif %}" href="{% url 'dashboard:resource' g %}">{{ g|capfirst }}</a></li>{% endfor %}
+  </ul>
+{% endif %}
+<div id="resource-root"></div>
+{{ config|json_script:"resource-config" }}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/resource.js' %}"></script>{% endblock %}

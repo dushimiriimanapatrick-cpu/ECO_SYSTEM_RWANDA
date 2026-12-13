@@ -1,0 +1,4 @@
+{% extends "base.html" %}
+{% block heading %}Access denied{% endblock %}
+{% block content %}<div class="eco-card empty-state"><i class="bi bi-shield-x"></i><h2 class="h5">You do not have permission to view this page.</h2>
+<p>Your role does not include this feature. Contact an administrator if you need access.</p><a class="btn btn-primary" href="{% url 'dashboard:home' %}">Back to dashboard</a></div>{% endblock %}

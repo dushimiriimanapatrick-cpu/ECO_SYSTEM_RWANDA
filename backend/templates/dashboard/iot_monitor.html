@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block heading %}<i class="bi bi-broadcast-pin me-2 text-eco"></i>IoT monitoring{% endblock %}
+{% block topbar_extra %}<span class="small text-muted d-none d-md-inline"><span class="dot dot-green pulse me-1"></span>Live · refreshes every <span id="refreshEvery">10</span> s</span>{% endblock %}
+{% block content %}
+<div id="simBanner"></div>
+<div class="eco-card mb-3">
+  <div class="table-toolbar">
+    <select class="form-select form-select-sm" id="fZone" aria-label="Zone"><option value="">All zones</option>{% for z in zones %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}</select>
+    <select class="form-select form-select-sm" id="fWaste" aria-label="Category"><option value="">All categories</option><option value="PERISHABLE">Perishable</option><option value="NON_PERISHABLE">Non-perishable</option></select>
+    <select class="form-select form-select-sm" id="fCategory" aria-label="Bin type"><option value="">All bin types</option><option value="HOUSEHOLD">Household bins</option><option value="MAIN">Main bins</option></select>
+    <select class="form-select form-select-sm" id="fStatus" aria-label="Connection"><option value="">Any connection</option><option value="ONLINE">Online</option><option value="OFFLINE">Offline</option><option value="NEVER_SEEN">Never seen</option></select>
+    <select class="form-select form-select-sm" id="fMode" aria-label="Sensor type"><option value="">Virtual + physical</option><option value="SIMULATED">Virtual (simulated) sensors</option><option value="PHYSICAL">Physical sensors</option></select>
+    <input type="search" class="form-control form-control-sm" id="fSearch" placeholder="Device or bin ID" style="max-width:200px">
+    <div class="ms-auto small d-flex gap-3">
+      <span><span class="dot dot-green"></span> Normal</span><span><span class="dot dot-orange"></span> Almost full</span>
+      <span><span class="dot dot-red"></span> Full</span><span><span class="dot dot-gray"></span> Offline</span>
+    </div>
+  </div>
+  <div class="px-3 py-2 small text-muted" id="counts"></div>
+</div>
+<div class="row g-3" id="tiles"><div class="col-12"><div class="eco-card p-4"><div class="skeleton mb-2"></div><div class="skeleton"></div></div></div></div>
+
+<div class="eco-card mt-4">
+  <div class="card-header-eco"><h2>Abnormal & rejected readings (latest)</h2><a href="{% url 'dashboard:resource' 'readings' %}?disposition=REJECTED" class="small">All readings</a></div>
+  <div class="table-responsive"><table class="table eco-table"><thead><tr><th>Time</th><th>Device</th><th>Bin</th><th>Result</th><th>Issues</th></tr></thead><tbody id="abnormal"></tbody></table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const { api, esc, badge, fillBar, timeAgo, kg } = Eco;
+  const batteryIcon = (b) => b === null || b === undefined ? "battery" : b >= 75 ? "battery-full" : b >= 30 ? "battery-half" : "battery";
+  /** Solar / battery status of a node (power source, battery, panel voltage, charging, power mode). */
+  const power = (r) => {
+    const parts = [];
+    if (r.power_source === "SOLAR") {
+      const v = r.solar_voltage !== null ? `${parseFloat(r.solar_voltage).toFixed(1)} V` : "—";
+      parts.push(`<span class="badge text-bg-warning-subtle border border-warning-subtle text-warning-emphasis" title="Solar panel voltage"><i class="bi bi-sun me-1"></i>${v}</span>`);
+    } else if (r.power_source === "MAINS") {
+      parts.push(`<span class="badge text-bg-light border"><i class="bi bi-plug me-1"></i>Mains</span>`);
+    }
+    const low = r.battery_percentage !== null && r.battery_percentage <= 15;
+    parts.push(`<span class="${low ? "text-danger fw-semibold" : "text-muted"}" title="Battery${r.battery_voltage ? " " + r.battery_voltage + " V" : ""}"><i class="bi bi-${batteryIcon(r.battery_percentage)} me-1"></i>${r.battery_percentage ?? "—"}%</span>`);
+    if (r.is_charging) parts.push('<span class="text-success" title="Charging from the solar panel"><i class="bi bi-lightning-charge-fill"></i> charging</span>');
+    if (r.power_mode && r.power_mode !== "NORMAL") parts.push(`<span class="badge ${r.power_mode === "CRITICAL" ? "text-bg-danger" : "text-bg-warning"}">${r.power_mode === "CRITICAL" ? "Critical power" : "Power saver"}</span>`);
+    return parts.join("");
+  };
+  const colour = (d) => d.connection_status !== "ONLINE" ? "gray" : (parseFloat(d.fill_level_percent) >= 95 || ["FULL", "COLLECTION_REQUESTED", "COLLECTION_ASSIGNED"].includes(d.bin_status)) ? "red" : parseFloat(d.fill_level_percent) >= 80 ? "orange" : "green";
+  const CAN_SIMULATE = {{ can_simulate|yesno:"true,false" }};
+  let simRunning = false;
+  async function loadSimulation() {
+    if (!CAN_SIMULATE) return;
+    try {
+      const x = (await api("/api/iot/simulation/session/")).session;
+      simRunning = !!x && x.status === "RUNNING";
+      const hhmm = (v) => new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      document.getElementById("simBanner").innerHTML = simRunning ? `<div class="alert alert-success d-flex flex-wrap gap-2 align-items-center small py-2">
+          <span class="dot dot-green pulse"></span><strong>Sensor simulation running</strong>
+          <span>${x.sensors} virtual sensor(s) report every ${x.interval_seconds} s · cycle ${x.cycles} · ${x.ends_at ? `until ${hhmm(x.ends_at)}` : "until stopped"}
+          · ${x.apply_to_platform ? "data shown here comes from the simulation" : "sandbox mode: this page is not affected"}${x.started_by_name ? ` · started by ${esc(x.started_by_name)}` : ""}</span>
+          <a class="ms-auto btn btn-sm btn-outline-success" href="{% url 'dashboard:simulator' %}">Open simulator</a></div>` : "";
+    } catch (e) { simRunning = false; }
+  }
+  async function load() {
+    const params = { page_size: 200, bin__zone: fZone.value, bin__waste_type: fWaste.value, bin__category: fCategory.value, connection_status: fStatus.value, mode: fMode.value, search: fSearch.value };
+    try {
+      const d = await api("/api/iot/devices/", { params });
+      const rows = d.results;
+      const c = rows.reduce((a, r) => { a[colour(r)] = (a[colour(r)] || 0) + 1; return a; }, {});
+      document.getElementById("counts").textContent = `${rows.length} devices · ${c.green || 0} normal · ${c.orange || 0} almost full · ${c.red || 0} full · ${c.gray || 0} offline/never seen`;
+      document.getElementById("tiles").innerHTML = rows.length ? rows.map((r) => `
+        <div class="col-sm-6 col-lg-4 col-xxl-3"><div class="eco-card device-tile ${colour(r)} p-3 h-100 position-relative">
+          <div class="d-flex justify-content-between align-items-start">
+            <div><div class="fw-bold">${esc(r.device_id)}</div><div class="small text-muted">${esc(r.bin_code || "unassigned")} · ${esc(r.zone_name || "")}</div></div>
+            <div class="text-end">${badge(r.connection_status)}<div class="small text-muted mt-1">${badge(r.mode)}</div></div>
+          </div>
+          <div class="row text-center mt-3 g-1">
+            <div class="col-4"><div class="gauge">${r.fill_level_percent !== null ? parseFloat(r.fill_level_percent).toFixed(0) + "%" : "—"}</div><div class="small text-muted">Fill</div></div>
+            <div class="col-4"><div class="gauge">${r.current_weight_kg !== null ? parseFloat(r.current_weight_kg).toFixed(1) : "—"}</div><div class="small text-muted">kg</div></div>
+            <div class="col-4"><div class="gauge">${r.temperature_c !== null ? parseFloat(r.temperature_c).toFixed(0) + "°" : "—"}</div><div class="small text-muted">Temp</div></div>
+          </div>
+          <div class="mt-2">${fillBar(r.fill_level_percent)}</div>
+          <div class="d-flex flex-wrap gap-2 small mt-2 align-items-center">${power(r)}</div>
+          <div class="d-flex justify-content-between small text-muted mt-2">
+            <span><i class="bi bi-reception-3 me-1"></i>${r.signal_rssi ?? "—"} dBm</span>
+            <span>${badge(r.bin_status)}</span>
+            <span title="${esc(r.last_seen_at || "")}"><i class="bi bi-clock me-1"></i>${timeAgo(r.last_reading_at)}</span>
+          </div>
+          ${r.bin ? `<a class="stretched-link" href="/bins/${r.bin}/" aria-label="Open ${esc(r.device_id)}"></a>` : ""}
+        </div></div>`).join("") : '<div class="col-12"><div class="eco-card empty-state"><i class="bi bi-cpu"></i>No devices match the filters.</div></div>';
+      const ab = await api("/api/iot/readings/", { params: { disposition: "REJECTED", page_size: 8, bin__zone: fZone.value } });
+      const fl = await api("/api/iot/readings/", { params: { disposition: "FLAGGED", page_size: 8, bin__zone: fZone.value } });
+      const list = [...ab.results, ...fl.results].sort((a, b) => new Date(b.recorded_at) - new Date(a.recorded_at)).slice(0, 10);
+      document.getElementById("abnormal").innerHTML = list.length ? list.map((r) => `<tr><td class="small">${Eco.fmtDate(r.recorded_at)}</td><td>${esc(r.device_code)}</td>
+          <td>${esc(r.bin_code || "—")}</td><td>${badge(r.disposition)}</td><td class="small">${r.issues.map(esc).join(", ")}</td></tr>`).join("")
+        : '<tr><td colspan="5"><div class="empty-state py-3"><i class="bi bi-check-circle"></i>No abnormal readings</div></td></tr>';
+    } catch (e) { Eco.toast(e.detail, "danger"); }
+  }
+  ["fZone", "fWaste", "fCategory", "fStatus"].forEach((id) => document.getElementById(id).addEventListener("change", load));
+  let t; fSearch.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 350); });
+  async function cycle() {
+    await Promise.all([loadSimulation(), load()]);
+    const every = simRunning ? 5 : 10;  // follow a running simulation more closely
+    document.getElementById("refreshEvery").textContent = every;
+    setTimeout(cycle, every * 1000);
+  }
+  ["fMode"].forEach((id) => document.getElementById(id).addEventListener("change", load));
+  cycle();
+})();
+</script>
+{% endblock %}

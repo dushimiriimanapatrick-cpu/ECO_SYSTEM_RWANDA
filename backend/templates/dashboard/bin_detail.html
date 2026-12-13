@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block heading %}<i class="bi bi-{% if bin.category == 'MAIN' %}box-seam{% else %}trash3{% endif %} me-2 text-eco"></i>Bin {{ bin.code }}{% endblock %}
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-4">
+    <div class="eco-card device-tile {{ bin.color_state }} h-100">
+      <div class="card-body-eco pt-3">
+        <div class="d-flex justify-content-between"><div>
+          <div class="text-muted small">{{ bin.get_category_display }}</div>
+          <div class="fs-4 fw-bold">{{ bin.code }}</div>
+          <div class="small">{% if bin.household %}{{ bin.household.name }} · {{ bin.household.code }}{% else %}{{ bin.collection_point }}{% endif %}</div>
+        </div><span class="badge badge-status {% if bin.waste_type == 'PERISHABLE' %}st-green{% else %}st-blue{% endif %} align-self-start">{{ bin.get_waste_type_display }}</span></div>
+        <div class="row text-center g-2 mt-3">
+          <div class="col-4"><div class="gauge" id="gFill">{{ bin.fill_level_percent|floatformat:0 }}%</div><div class="small text-muted">Fill level</div></div>
+          <div class="col-4"><div class="gauge" id="gWeight">{{ bin.current_weight_kg|floatformat:1 }}</div><div class="small text-muted">kg (max {{ bin.max_weight_kg|floatformat:0 }})</div></div>
+          <div class="col-4"><div class="gauge" id="gUtil">{{ bin.weight_utilization_percent|floatformat:0 }}%</div><div class="small text-muted">Weight util.</div></div>
+        </div>
+        <dl class="row small mt-3 mb-0">
+          <dt class="col-6 text-muted fw-normal">Status</dt><dd class="col-6" id="bStatus"><span class="badge badge-status st-gray">{{ bin.get_status_display }}</span></dd>
+          <dt class="col-6 text-muted fw-normal">Measured level</dt><dd class="col-6">{{ bin.get_level_status_display }}</dd>
+          <dt class="col-6 text-muted fw-normal">Zone</dt><dd class="col-6">{{ bin.zone.name }}</dd>
+          <dt class="col-6 text-muted fw-normal">Bin height</dt><dd class="col-6">{{ bin.height_cm }} cm</dd>
+          {% if bin.temperature_c is not None %}<dt class="col-6 text-muted fw-normal">Temperature</dt><dd class="col-6">{{ bin.temperature_c }} °C</dd>{% endif %}
+          {% if bin.category == "MAIN" %}<dt class="col-6 text-muted fw-normal">Transfer ledger</dt><dd class="col-6">{{ bin.ledger_weight_kg }} kg</dd>{% endif %}
+          <dt class="col-6 text-muted fw-normal">Last reading</dt><dd class="col-6">{{ bin.last_reading_at|default:"—" }}</dd>
+          <dt class="col-6 text-muted fw-normal">Last collected</dt><dd class="col-6">{{ bin.last_collected_at|default:"—" }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="eco-card h-100">
+      <div class="card-header-eco"><h2>Sensor history</h2>
+        <select class="form-select form-select-sm w-auto" id="range" aria-label="Range"><option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></div>
+      <div class="card-body-eco"><div class="chart-box" style="height:320px"><canvas id="chartHistory"></canvas></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="eco-card h-100"><div class="card-header-eco"><h2>IoT device</h2></div>
+      <div class="card-body-eco small">
+      {% if device %}
+        <dl class="row mb-0">
+          <dt class="col-5 text-muted fw-normal">Device ID</dt><dd class="col-7 fw-semibold">{{ device.device_id }}</dd>
+          <dt class="col-5 text-muted fw-normal">Mode</dt><dd class="col-7">{{ device.get_mode_display }}</dd>
+          <dt class="col-5 text-muted fw-normal">Connection</dt><dd class="col-7">{{ device.get_connection_status_display }}</dd>
+          <dt class="col-5 text-muted fw-normal">Last seen</dt><dd class="col-7">{{ device.last_seen_at|default:"never" }}</dd>
+          <dt class="col-5 text-muted fw-normal">Battery</dt><dd class="col-7">{{ device.battery_percentage|default:"—" }}%</dd>
+          <dt class="col-5 text-muted fw-normal">Signal</dt><dd class="col-7">{{ device.signal_rssi|default:"—" }} dBm</dd>
+          <dt class="col-5 text-muted fw-normal">Firmware</dt><dd class="col-7">{{ device.firmware_version|default:"—" }}</dd>
+          <dt class="col-5 text-muted fw-normal">MQTT topic</dt><dd class="col-7"><code class="small">ecosmart/zones/{{ bin.zone.code }}/bins/{{ bin.code }}/telemetry</code></dd>
+        </dl>
+        {% if events %}<hr><div class="fw-semibold mb-2">Recent events</div>
+          <ul class="list-unstyled mb-0">{% for e in events %}<li class="mb-1"><span class="badge badge-status st-gray">{{ e.event_type }}</span> {{ e.message|truncatechars:70 }} <span class="text-muted">· {{ e.created_at|timesince }} ago</span></li>{% endfor %}</ul>{% endif %}
+      {% else %}<div class="empty-state py-3"><i class="bi bi-cpu"></i>No IoT device assigned.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="eco-card h-100">
+      <div class="card-header-eco"><h2>Latest readings</h2></div>
+      <div class="table-responsive"><table class="table eco-table"><thead><tr><th>Recorded</th><th>Weight</th><th>Distance</th><th>Fill</th><th>Temp</th><th>Result</th><th>Issues</th></tr></thead>
+        <tbody id="readings"></tbody></table></div>
+    </div>
+  </div>
+  <div class="col-12">
+    <div class="eco-card"><div class="card-header-eco"><h2>{% if bin.category == "MAIN" %}Truck pickup history{% else %}Collection history{% endif %}</h2></div>
+      <div class="table-responsive"><table class="table eco-table"><thead><tr><th>Request</th><th>Created</th><th>Status</th><th>{% if bin.category == "MAIN" %}Truck{% else %}Collector{% endif %}</th><th>Weight</th><th>Completed</th></tr></thead>
+        <tbody id="history"></tbody></table></div></div>
+  </div>
+</div>
+{{ bin.pk|json_script:"bin-id" }}{{ bin.category|json_script:"bin-category" }}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  const { api, esc, badge, fillBar, kg, fmtDate } = Eco;
+  const id = JSON.parse(document.getElementById("bin-id").textContent);
+  const isMain = JSON.parse(document.getElementById("bin-category").textContent) === "MAIN";
+  let chart;
+  async function loadReadings() {
+    const days = parseInt(document.getElementById("range").value, 10);
+    const since = new Date(Date.now() - days * 864e5).toISOString();
+    try {
+      const d = await api(`/api/bins/${id}/readings/`, { params: { since, page_size: 200 } });
+      const rows = d.results;
+      document.getElementById("readings").innerHTML = rows.slice(0, 15).map((r) => `<tr><td class="small">${fmtDate(r.recorded_at)}</td><td>${kg(r.weight_kg)}</td>
+          <td>${r.distance_cm ?? "—"} ${r.distance_cm !== null ? "cm" : ""}</td><td style="min-width:110px">${fillBar(r.fill_level_percent)}</td><td>${r.temperature_c ?? "—"}</td>
+          <td>${badge(r.disposition)}</td><td class="small">${r.issues.map(esc).join(", ")}</td></tr>`).join("") || '<tr><td colspan="7"><div class="empty-state py-3"><i class="bi bi-activity"></i>No readings in this period</div></td></tr>';
+      const valid = rows.filter((r) => r.disposition === "ACCEPTED" || r.disposition === "OUT_OF_ORDER").reverse();
+      if (chart) chart.destroy();
+      chart = new Chart(document.getElementById("chartHistory"), {
+        type: "line",
+        data: { labels: valid.map((r) => new Date(r.recorded_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })),
+          datasets: [
+            { label: "Fill level (%)", data: valid.map((r) => r.fill_level_percent), borderColor: "#16A34A", backgroundColor: "rgba(22,163,74,.12)", fill: true, tension: .3, yAxisID: "y" },
+            { label: "Weight (kg)", data: valid.map((r) => r.weight_kg), borderColor: "#0EA5E9", tension: .3, yAxisID: "y1" },
+            ...(valid.some((r) => r.temperature_c !== null) ? [{ label: "Temperature (°C)", data: valid.map((r) => r.temperature_c), borderColor: "#F59E0B", borderDash: [4, 4], tension: .3, yAxisID: "y1" }] : []),
+          ] },
+        options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+          scales: { y: { min: 0, max: 100, title: { display: true, text: "%" } }, y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false } }, x: { ticks: { maxTicksLimit: 10 } } },
+          plugins: { title: { display: !valid.length, text: "No valid readings in this period" } } },
+      });
+    } catch (e) { Eco.toast(e.detail, "danger"); }
+  }
+  async function loadHistory() {
+    try {
+      const d = await api(`/api/bins/${id}/history/`);
+      document.getElementById("history").innerHTML = d.results.map((r) => isMain
+        ? `<tr><td class="fw-semibold">${esc(r.code)}</td><td class="small">${fmtDate(r.created_at)}</td><td>${badge(r.status)}</td><td>${esc(r.vehicle_registration || "—")}</td><td>${kg(r.pickup_weight_kg)}</td><td class="small">${fmtDate(r.completed_at)}</td></tr>`
+        : `<tr><td><a href="/requests/${r.id}/" class="fw-semibold">${esc(r.code)}</a></td><td class="small">${fmtDate(r.created_at)}</td><td>${badge(r.status)}</td><td>${esc(r.collector_name || "—")}</td><td>${kg(r.record ? r.record.weight_kg : null)}</td><td class="small">${fmtDate(r.completed_at)}</td></tr>`
+      ).join("") || '<tr><td colspan="6"><div class="empty-state py-3"><i class="bi bi-clock-history"></i>No history yet</div></td></tr>';
+    } catch (e) { Eco.toast(e.detail, "danger"); }
+  }
+  async function refreshTile() {
+    try {
+      const b = await api(`/api/bins/${id}/`);
+      document.getElementById("gFill").textContent = parseFloat(b.fill_level_percent).toFixed(0) + "%";
+      document.getElementById("gWeight").textContent = parseFloat(b.current_weight_kg).toFixed(1);
+      document.getElementById("gUtil").textContent = parseFloat(b.weight_utilization_percent).toFixed(0) + "%";
+      document.getElementById("bStatus").innerHTML = badge(b.status);
+    } catch (e) { /* ignore */ }
+  }
+  document.getElementById("range").addEventListener("change", loadReadings);
+  loadReadings(); loadHistory(); refreshTile();
+  setInterval(() => { refreshTile(); loadReadings(); }, 15000);
+})();
+</script>
+{% endblock %}

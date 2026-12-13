@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block heading %}<i class="bi bi-file-earmark-bar-graph me-2 text-eco"></i>Reports{% endblock %}
+{% block content %}
+<div class="eco-card mb-3"><div class="table-toolbar">
+  <select class="form-select form-select-sm" id="rType" aria-label="Report">
+    <option value="waste">Waste collection</option><option value="collections">Collection performance</option><option value="zones">Zones</option>
+    <option value="households">Households</option><option value="main-bins">Main bins</option><option value="iot">IoT devices</option><option value="reconciliation">Ledger reconciliation</option>
+  </select>
+  <label class="small text-muted" for="rStart">From</label><input type="date" class="form-control form-control-sm" id="rStart">
+  <label class="small text-muted" for="rEnd">To</label><input type="date" class="form-control form-control-sm" id="rEnd">
+  <select class="form-select form-select-sm" id="rZone" aria-label="Zone"><option value="">All zones</option>{% for z in zones %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}</select>
+  <select class="form-select form-select-sm" id="rWaste" aria-label="Category"><option value="">All categories</option><option value="PERISHABLE">Perishable</option><option value="NON_PERISHABLE">Non-perishable</option></select>
+  <select class="form-select form-select-sm" id="rCollector" aria-label="Collector"><option value="">All collectors</option>{% for c in collectors %}<option value="{{ c.id }}">{{ c.display_name }}</option>{% endfor %}</select>
+  <select class="form-select form-select-sm" id="rVehicle" aria-label="Vehicle"><option value="">All vehicles</option>{% for v in vehicles %}<option value="{{ v.id }}">{{ v.registration_number }}</option>{% endfor %}</select>
+  <div class="ms-auto d-flex gap-2">
+    <button class="btn btn-sm btn-primary" id="rRun"><i class="bi bi-play-fill me-1"></i>Run</button>
+    <button class="btn btn-sm btn-outline-secondary" data-export="csv"><i class="bi bi-filetype-csv me-1"></i>CSV</button>
+    <button class="btn btn-sm btn-outline-secondary" data-export="pdf"><i class="bi bi-filetype-pdf me-1"></i>PDF</button>
+  </div>
+</div></div>
+<div id="rSummary" class="row g-3 mb-3"></div>
+<div class="eco-card"><div class="table-responsive"><table class="table eco-table" id="rTable"></table></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const { api, esc, badge, kg, fmtDate } = Eco;
+  const params = () => ({ start: rStart.value, end: rEnd.value, zone: rZone.value, waste_type: rWaste.value, collector: rCollector.value, vehicle: rVehicle.value });
+  const fmt = (k, v) => v === null || v === undefined ? "—" : /_kg$|^total$|^perishable$|^non_perishable$|^incoming_kg$|^picked_up_kg$|^collected_kg$/.test(k) ? kg(v)
+    : /status|waste_type|type$/.test(k) ? badge(v) : /_at$|date/.test(k) ? fmtDate(v) : (typeof v === "object" ? esc(JSON.stringify(v)) : esc(v));
+  const human = (k) => k.replace(/__/g, " ").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  function tiles(obj) {
+    document.getElementById("rSummary").innerHTML = Object.entries(obj || {}).filter(([, v]) => typeof v !== "object" || v === null).map(([k, v]) =>
+      `<div class="col-6 col-md-4 col-xl-2"><div class="eco-card p-3 h-100"><div class="small text-muted">${esc(human(k))}</div><div class="fw-bold fs-5">${fmt(k, v)}</div></div></div>`).join("");
+  }
+  function table(rows) {
+    const t = document.getElementById("rTable");
+    if (!rows || !rows.length) { t.innerHTML = '<tbody><tr><td><div class="empty-state"><i class="bi bi-inbox"></i>No data for the selected filters.</div></td></tr></tbody>'; return; }
+    const cols = Object.keys(rows[0]).filter((k) => k !== "id" && !k.endsWith("__id"));
+    t.innerHTML = `<thead><tr>${cols.map((c) => `<th>${esc(human(c))}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td>${fmt(c, r[c])}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  }
+  async function run() {
+    const type = rType.value;
+    try {
+      const d = await api(`/api/reports/${type}/`, { params: params() });
+      if (type === "waste") { tiles(d.summary); table(d.by_zone.length ? d.by_zone : d.by_household); }
+      else if (type === "collections") { const { collectors, trucks, by_status, main_bin_requests_by_status, ...rest } = d; tiles(rest); table(collectors); }
+      else if (type === "zones") { tiles({ zones: d.zones.length }); table(d.zones); }
+      else if (type === "households") { tiles(d.summary); table(d.households); }
+      else if (type === "main-bins") { tiles({ main_bins: d.main_bins.length }); table(d.main_bins); }
+      else if (type === "iot") { const { failures, readings_by_disposition, ...rest } = d; tiles({ ...rest, ...readings_by_disposition }); table(failures); }
+      else if (type === "reconciliation") { tiles({ ...d.ledgers, collected_not_transferred_kg: d.collected_not_transferred_kg, tolerance_percent: d.tolerance_percent }); table(d.discrepancies); }
+    } catch (e) { Eco.toast(e.detail, "danger"); }
+  }
+  rRun.addEventListener("click", run);
+  rType.addEventListener("change", run);
+  document.querySelectorAll("[data-export]").forEach((b) => b.addEventListener("click", () => {
+    const qs = new URLSearchParams(Object.entries({ ...params(), export: b.dataset.export }).filter(([, v]) => v));
+    window.location.href = `/api/reports/${rType.value}/?${qs}`;
+  }));
+  run();
+})();
+</script>
+{% endblock %}

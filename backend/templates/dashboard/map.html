@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+{% endblock %}
+{% block heading %}<i class="bi bi-map me-2 text-eco"></i>Map of Rwanda{% endblock %}
+{% block topbar_extra %}<span class="small text-muted d-none d-md-inline"><span class="dot dot-green pulse me-1"></span>Live · refreshes every 20 s</span>{% endblock %}
+{% block content %}
+<div class="eco-card mb-3">
+  <div class="table-toolbar">
+    <div class="position-relative" style="min-width:230px">
+      <label class="visually-hidden" for="mSearch">Find a household</label>
+      <input type="search" class="form-control form-control-sm" id="mSearch" placeholder="Find household, code or bin…" list="mSearchList" autocomplete="off">
+      <datalist id="mSearchList"></datalist>
+    </div>
+    <select class="form-select form-select-sm" id="mZone" aria-label="Zone"><option value="">All zones</option>{% for z in zones %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}</select>
+    <select class="form-select form-select-sm" id="mWaste" aria-label="Category"><option value="">All categories</option><option value="PERISHABLE">Perishable</option><option value="NON_PERISHABLE">Non-perishable</option></select>
+    <select class="form-select form-select-sm" id="mStatus" aria-label="Bin status"><option value="">Any bin status</option>
+      <option value="EMPTY">Empty</option><option value="NORMAL">Normal</option><option value="FILLING">Filling</option><option value="ALMOST_FULL">Almost full</option><option value="FULL">Full</option>
+      <option value="COLLECTION_REQUESTED">Collection requested</option><option value="COLLECTION_ASSIGNED">Collection assigned</option><option value="COLLECTED">Collected</option>
+      <option value="OFFLINE">Offline</option><option value="MAINTENANCE">Maintenance</option></select>
+    <select class="form-select form-select-sm" id="mCollection" aria-label="Collection status"><option value="">Any collection status</option>
+      <option value="PENDING">Pending</option><option value="ASSIGNED">Assigned</option><option value="ACCEPTED">Accepted</option><option value="ON_THE_WAY">On the way</option></select>
+    <select class="form-select form-select-sm" id="mVehicle" aria-label="Vehicle status"><option value="">Any vehicle status</option>
+      <option value="AVAILABLE">Available</option><option value="ASSIGNED">Assigned</option><option value="ON_ROUTE">On route</option><option value="COLLECTING">Collecting</option></select>
+    <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="Map view">
+      <button type="button" class="btn btn-outline-secondary" id="vRwanda"><i class="bi bi-globe-europe-africa me-1"></i>Whole Rwanda</button>
+      <button type="button" class="btn btn-outline-secondary" id="vData"><i class="bi bi-house-door me-1"></i>Households</button>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-3 align-items-center px-3 py-2 small border-top">
+    <span id="mSummary" class="text-muted">Loading…</span>
+    <span class="ms-lg-auto d-flex flex-wrap gap-3">
+      <span><span class="map-hh-legend" style="--c:#16A34A"><i class="bi bi-house-fill"></i></span> Household, bins normal</span>
+      <span><span class="map-hh-legend" style="--c:#F59E0B"><i class="bi bi-house-fill"></i></span> Almost full</span>
+      <span><span class="map-hh-legend" style="--c:#DC2626"><i class="bi bi-house-fill"></i></span> Full / collection due</span>
+      <span><span class="map-hh-legend" style="--c:#9CA3AF"><i class="bi bi-house-fill"></i></span> Offline / no bin</span>
+      <span><i class="bi bi-square-fill text-dark"></i> Main bin</span>
+      <span><i class="bi bi-clipboard-check-fill text-danger"></i> Open request</span>
+      <span><i class="bi bi-truck text-primary"></i> Truck</span>
+      <span><i class="bi bi-person-walking"></i> Collector</span>
+    </span>
+  </div>
+</div>
+<div id="map" class="eco-card map-rwanda" role="region" aria-label="Map of Rwanda with households, bins and collection activity"></div>
+<p class="small text-muted mt-2"><i class="bi bi-shield-lock me-1"></i>Households are shown only to authorised roles (each role sees its own zones / tasks).
+  Collector and truck positions appear only for users who enabled location sharing. Switch the base map (streets, satellite, terrain) and the layers with the
+  <i class="bi bi-layers"></i> button. Boundaries: geoBoundaries (CC BY 4.0).</p>
+{% endblock %}
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+(function () {
+  const { api, esc, badge, fillBar, timeAgo } = Eco;
+  const $ = (id) => document.getElementById(id);
+  const COLORS = { green: "#16A34A", orange: "#F59E0B", red: "#DC2626", gray: "#9CA3AF" };
+  const RANK = { red: 3, orange: 2, gray: 1, green: 0 };
+  const RWANDA = L.latLngBounds([-2.84, 28.86], [-1.05, 30.9]);  // replaced by the exact border once loaded
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+
+  // ---------------------------------------------------------- base maps
+  const streets = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" });
+  const satellite = L.layerGroup([
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 19, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" }),
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }),
+  ]);
+  const terrain = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+    { maxZoom: 17, attribution: "&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)" });
+  const BASES = { "Streets": streets, "Satellite (real imagery)": satellite, "Terrain": terrain };
+  const baseName = BASES[store("eco.map.base")] ? store("eco.map.base") : "Streets";
+
+  const map = L.map("map", { minZoom: 7, maxBounds: RWANDA.pad(0.6), maxBoundsViscosity: 0.8, zoomSnap: 0.5, layers: [BASES[baseName]] });
+  map.fitBounds(RWANDA);
+  map.on("baselayerchange", (e) => store("eco.map.base", e.name));
+  L.control.scale({ imperial: false }).addTo(map);
+
+  // ---------------------------------------------------------- layers
+  const clusterIcon = (cluster) => {
+    const worst = cluster.getAllChildMarkers().reduce((w, m) => (RANK[m.options.color] > RANK[w] ? m.options.color : w), "green");
+    return L.divIcon({ className: "", iconSize: [38, 38],
+      html: `<div class="map-cluster" style="--c:${COLORS[worst]}">${cluster.getChildCount()}</div>` });
+  };
+  const L_ = {
+    boundaries: L.layerGroup(),
+    zones: L.layerGroup(),
+    households: L.markerClusterGroup({ maxClusterRadius: 45, iconCreateFunction: clusterIcon, showCoverageOnHover: false }),
+    bins: L.layerGroup(),
+    main: L.layerGroup(),
+    requests: L.layerGroup(),
+    fleet: L.layerGroup(),
+  };
+  const OVERLAYS = {
+    "Provinces &amp; districts": L_.boundaries, "Service zones": L_.zones, "Households": L_.households,
+    "Household bins (individual)": L_.bins, "Main bins / collection points": L_.main, "Open collection requests": L_.requests,
+    "Trucks &amp; collectors": L_.fleet,
+  };
+  const DEFAULT_ON = ["boundaries", "zones", "households", "main", "requests", "fleet"];
+  let hidden = [];
+  try { hidden = JSON.parse(store("eco.map.hidden") || "[]"); } catch (e) { hidden = []; }
+  Object.entries(L_).forEach(([k, layer]) => { if (DEFAULT_ON.includes(k) ? !hidden.includes(k) : hidden.includes("+" + k)) layer.addTo(map); });
+  L.control.layers(BASES, OVERLAYS, { collapsed: true }).addTo(map);
+  const keyOf = (layer) => Object.keys(L_).find((k) => L_[k] === layer);
+  map.on("overlayadd overlayremove", (e) => {
+    const k = keyOf(e.layer); if (!k) return;
+    const on = e.type === "overlayadd";
+    hidden = hidden.filter((x) => x !== k && x !== "+" + k);
+    if (DEFAULT_ON.includes(k) && !on) hidden.push(k);
+    if (!DEFAULT_ON.includes(k) && on) hidden.push("+" + k);
+    store("eco.map.hidden", JSON.stringify(hidden));
+  });
+
+  // ---------------------------------------------------------- Rwanda boundaries (static file, loaded once)
+  fetch("{% static 'geo/rwanda_boundaries.json' %}").then((r) => r.json()).then((g) => {
+    const country = L.geoJSON(g.country, { style: { color: "#14532D", weight: 2.5, fill: false }, interactive: false }).addTo(L_.boundaries);
+    L.geoJSON(g.provinces, { style: { color: "#166534", weight: 2, dashArray: "6 4", fill: false }, interactive: false }).addTo(L_.boundaries);
+    L.geoJSON(g.districts, {
+      style: { color: "#15803D", weight: 1, opacity: .7, fillColor: "#16A34A", fillOpacity: .02 },
+      onEachFeature: (f, layer) => {
+        layer.bindTooltip(`${esc(f.properties.name)} District`, { sticky: true, className: "map-district-tip" });
+        layer.on({ mouseover: () => layer.setStyle({ fillOpacity: .1 }), mouseout: () => layer.setStyle({ fillOpacity: .02 }) });
+      },
+    }).addTo(L_.boundaries);
+    L_.boundaries.eachLayer((l) => l.bringToBack && l.bringToBack());
+    RWANDA.extend(country.getBounds());
+    map.setMaxBounds(country.getBounds().pad(0.6));
+    if (store("eco.map.view") !== "data") map.fitBounds(country.getBounds(), { padding: [10, 10] });
+  }).catch(() => Eco.toast("Rwanda boundaries could not be loaded.", "warning"));
+
+  // ---------------------------------------------------------- markers
+  const hhIcon = (color, inactive) => L.divIcon({ className: "", iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14],
+    html: `<div class="map-hh ${inactive ? "inactive" : ""}" style="--c:${COLORS[color] || COLORS.gray}"><i class="bi bi-house-fill"></i></div>` });
+  const waste = (w) => (w === "PERISHABLE" ? "Perishable" : "Non-perishable");
+  function householdPopup(f) {
+    const bins = f.bins.length ? f.bins.map((b) => `<div class="map-pop-bin">
+        <div class="d-flex justify-content-between gap-2"><a href="/bins/${b.id}/" class="fw-semibold">${esc(b.code)}</a><span class="small text-muted">${waste(b.waste_type)}</span></div>
+        ${fillBar(b.fill)}<div class="d-flex justify-content-between align-items-center mt-1 gap-2">${badge(b.status)}<span class="small text-muted">${b.weight.toFixed(1)} kg</span></div>
+        ${b.collector ? `<div class="small text-muted"><i class="bi bi-person-check me-1"></i>${esc(b.collector)}</div>` : ""}</div>`).join("")
+      : '<div class="small text-muted">No active bin</div>';
+    const req = f.open_request ? `<div class="alert alert-warning py-1 px-2 small mb-0 mt-2"><i class="bi bi-clipboard-check me-1"></i>
+        <a href="/requests/${f.open_request.id}/">${esc(f.open_request.code)}</a> · ${badge(f.open_request.status)}
+        ${f.open_request.collector ? `<div><i class="bi bi-person-walking me-1"></i>${esc(f.open_request.collector)}</div>` : '<div class="text-danger">No collector yet</div>'}</div>` : "";
+    return `<div class="map-pop">
+      <div class="d-flex justify-content-between align-items-start gap-2"><div><div class="fw-bold">${esc(f.label)}</div><div class="small text-muted">${esc(f.code)} · ${esc(f.zone)}</div></div>${badge(f.status)}</div>
+      <div class="small mt-2">${f.representative ? `<i class="bi bi-person me-1"></i>${esc(f.representative)}` : ""}${f.phone ? ` · <a href="tel:${esc(f.phone)}">${esc(f.phone)}</a>` : ""}</div>
+      ${f.address ? `<div class="small"><i class="bi bi-signpost me-1"></i>${esc(f.address)}</div>` : ""}
+      ${f.location ? `<div class="small text-muted"><i class="bi bi-geo-alt me-1"></i>${esc(f.location)}</div>` : ""}
+      <div class="mt-2 d-grid gap-2">${bins}</div>${req}
+      <a class="small d-inline-block mt-2" href="/manage/bins/?household=${f.id}">Household bins →</a></div>`;
+  }
+
+  let fittedData = false, data = [], refs = {};
+  async function load(force = false) {
+    if (force) map.closePopup();
+    else if (map._popup && map.hasLayer(map._popup)) return;  // auto-refresh: don't close what the user is reading
+    try {
+      const d = await api("/api/map/features/", { params: { zone: $("mZone").value, waste_type: $("mWaste").value, status: $("mStatus").value,
+        collection_status: $("mCollection").value, vehicle_status: $("mVehicle").value } });
+      Object.entries(L_).forEach(([k, l]) => { if (k !== "boundaries") l.clearLayers(); });
+      data = d.features; refs = {};
+      const counts = {};
+      d.features.forEach((f) => {
+        counts[f.type] = (counts[f.type] || 0) + 1;
+        if (f.type === "zone") {
+          L.geoJSON(f.geometry, { style: { color: "#0F766E", weight: 2, dashArray: "4 3", fillColor: "#14B8A6", fillOpacity: .08 } })
+            .bindTooltip(`Service zone: ${esc(f.label)}`, { sticky: true }).addTo(L_.zones);
+          return;
+        }
+        const ll = [f.lat, f.lng];
+        if (f.type === "household") {
+          const m = L.marker(ll, { icon: hhIcon(f.color, f.status !== "ACTIVE"), color: f.color, title: f.label, riseOnHover: true })
+            .bindPopup(householdPopup(f), { maxWidth: 300, minWidth: 250 }).bindTooltip(esc(f.label), { direction: "top", offset: [0, -14] });
+          m.addTo(L_.households);
+          refs[`hh:${f.id}`] = m;
+        } else if (f.type === "household_bin" || f.type === "main_bin") {
+          const main = f.type === "main_bin";
+          L.circleMarker(ll, { radius: main ? 11 : 6, color: main ? "#111827" : "#fff", weight: main ? 3 : 1.5, fillColor: COLORS[f.color] || COLORS.gray, fillOpacity: .95 })
+            .bindPopup(`<strong>${esc(f.code)}</strong> · ${waste(f.waste_type)}<br>${esc(f.label)}<br>${fillBar(f.fill)}<div class="mt-1">${badge(f.status)} · ${f.weight.toFixed(1)} kg</div><a href="/bins/${f.id}/">Open bin</a>`)
+            .addTo(main ? L_.main : L_.bins);
+        } else if (f.type === "collection_request") {
+          L.marker(ll, { icon: L.divIcon({ className: "", html: '<i class="bi bi-clipboard-check-fill text-danger map-glyph"></i>', iconSize: [20, 20], iconAnchor: [4, 30] }) })
+            .bindPopup(`<strong>${esc(f.code)}</strong><br>${esc(f.label)}<br>${badge(f.status)}<br><a href="/requests/${f.id}/">Open request</a>`).addTo(L_.requests);
+        } else if (f.type === "vehicle") {
+          L.marker(ll, { icon: L.divIcon({ className: "", html: '<i class="bi bi-truck text-primary map-glyph fs-3"></i>', iconSize: [24, 24] }) })
+            .bindPopup(`<strong>${esc(f.label)}</strong><br>${badge(f.status)}<br>${timeAgo(f.at)}`).addTo(L_.fleet);
+        } else if (f.type === "collector") {
+          L.marker(ll, { icon: L.divIcon({ className: "", html: '<i class="bi bi-person-walking map-glyph fs-4"></i>', iconSize: [20, 20] }) })
+            .bindPopup(`<strong>${esc(f.label)}</strong><br>${timeAgo(f.at)}`).addTo(L_.fleet);
+        }
+      });
+      const s = d.summary || {};
+      $("mSummary").innerHTML = `<strong>${counts.household || 0}</strong> household(s) on the map${s.households_without_location ? ` · <span class="text-danger">${s.households_without_location} without GPS location</span>` : ""}
+        · ${counts.household_bin || 0} household bins · ${counts.main_bin || 0} main bins · ${counts.collection_request || 0} open requests · ${(counts.vehicle || 0)} trucks`;
+      $("mSearchList").innerHTML = d.features.filter((f) => f.type === "household")
+        .map((f) => `<option value="${esc(f.label)} · ${esc(f.code)}"></option>`).join("");
+      if (!fittedData && store("eco.map.view") === "data") { fitData(); }
+      fittedData = true;
+    } catch (e) { Eco.toast(e.detail || "Map data could not be loaded", "danger"); }
+  }
+  function dataBounds() {
+    const pts = data.filter((f) => f.lat !== undefined && f.type !== "zone").map((f) => [f.lat, f.lng]);
+    return pts.length ? L.latLngBounds(pts) : null;
+  }
+  function fitData() { const b = dataBounds(); if (b) map.fitBounds(b, { padding: [40, 40], maxZoom: 16 }); else Eco.toast("Nothing to show with these filters.", "info"); }
+  $("vRwanda").addEventListener("click", () => { store("eco.map.view", "rwanda"); map.flyToBounds(RWANDA, { duration: 0.8 }); });
+  $("vData").addEventListener("click", () => { store("eco.map.view", "data"); fitData(); });
+
+  // ---------------------------------------------------------- search
+  function find() {
+    const q = $("mSearch").value.trim().toLowerCase();
+    if (!q) return;
+    const f = data.find((x) => x.type === "household" && (`${x.label} · ${x.code}`.toLowerCase() === q || x.code.toLowerCase() === q))
+      || data.find((x) => x.type === "household" && (x.label.toLowerCase().includes(q) || x.code.toLowerCase().includes(q) || x.bins.some((b) => b.code.toLowerCase().includes(q))));
+    if (!f) { Eco.toast("No household matches.", "warning"); return; }
+    if (!map.hasLayer(L_.households)) L_.households.addTo(map);
+    const m = refs[`hh:${f.id}`];
+    L_.households.zoomToShowLayer(m, () => m.openPopup());
+  }
+  $("mSearch").addEventListener("change", find);
+  $("mSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); find(); } });
+
+  ["mZone", "mWaste", "mStatus", "mCollection", "mVehicle"].forEach((id) => $(id).addEventListener("change", async () => { await load(true); if ($(id).value) fitData(); }));
+  load(true);
+  setInterval(() => load(), 20000);
+})();
+</script>
+{% endblock %}

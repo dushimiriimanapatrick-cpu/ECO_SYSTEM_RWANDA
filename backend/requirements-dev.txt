@@ -1,0 +1,3 @@
+-r requirements.txt
+# Pure-Python MQTT broker used ONLY for local end-to-end testing when Mosquitto is not installed
+amqtt>=0.11

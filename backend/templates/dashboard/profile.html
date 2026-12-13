@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block heading %}<i class="bi bi-person me-2 text-eco"></i>My profile{% endblock %}
+{% block content %}
+<div class="row g-3"><div class="col-lg-7">
+  <form method="post" class="eco-card card-body-eco pt-4">
+    {% csrf_token %}
+    <div class="row g-3">
+      <div class="col-md-6"><label class="form-label small fw-semibold" for="fn">First name</label><input class="form-control" id="fn" name="first_name" value="{{ request.user.first_name }}"></div>
+      <div class="col-md-6"><label class="form-label small fw-semibold" for="ln">Last name</label><input class="form-control" id="ln" name="last_name" value="{{ request.user.last_name }}"></div>
+      <div class="col-md-6"><label class="form-label small fw-semibold" for="em">E-mail</label><input class="form-control" type="email" id="em" name="email" value="{{ request.user.email }}"></div>
+      <div class="col-md-6"><label class="form-label small fw-semibold" for="ph">Phone</label><input class="form-control" id="ph" name="phone_number" value="{{ request.user.phone_number }}"></div>
+      <div class="col-12">
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="ne" name="receive_email_notifications" {% if request.user.profile.receive_email_notifications %}checked{% endif %}><label class="form-check-label" for="ne">E-mail notifications</label></div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="np" name="receive_push_notifications" {% if request.user.profile.receive_push_notifications %}checked{% endif %}><label class="form-check-label" for="np">Push notifications (mobile)</label></div>
+        {% if request.user.role == "WASTE_COLLECTOR" or request.user.role == "DRIVER" %}
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="ls" name="location_sharing_enabled" {% if request.user.profile.location_sharing_enabled %}checked{% endif %}>
+          <label class="form-check-label" for="ls">Share my location with supervisors while on duty</label></div>
+        <div class="form-text">Location is only shared if you turn this on. You can turn it off at any time.</div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="mt-4 d-flex gap-2"><button class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save</button><a class="btn btn-light border" href="{% url 'dashboard:password_change' %}">Change password</a></div>
+  </form>
+</div>
+<div class="col-lg-5"><div class="eco-card card-body-eco pt-4 small">
+  <dl class="row mb-0">
+    <dt class="col-5 text-muted fw-normal">Username</dt><dd class="col-7">{{ request.user.username }}</dd>
+    <dt class="col-5 text-muted fw-normal">Role</dt><dd class="col-7">{{ role_label }}</dd>
+    <dt class="col-5 text-muted fw-normal">Member since</dt><dd class="col-7">{{ request.user.date_joined|date }}</dd>
+    <dt class="col-5 text-muted fw-normal">Last login</dt><dd class="col-7">{{ request.user.last_login|default:"—" }}</dd>
+  </dl>
+</div></div></div>
+{% endblock %}

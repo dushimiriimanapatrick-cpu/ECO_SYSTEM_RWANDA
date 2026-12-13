@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block heading %}<i class="bi bi-bar-chart-line me-2 text-eco"></i>Analytics{% endblock %}
+{% block content %}
+<div class="eco-card mb-3"><div class="table-toolbar">
+  <label class="small text-muted" for="aStart">From</label><input type="date" class="form-control form-control-sm" id="aStart">
+  <label class="small text-muted" for="aEnd">To</label><input type="date" class="form-control form-control-sm" id="aEnd">
+  <select class="form-select form-select-sm" id="aZone" aria-label="Zone"><option value="">All zones</option>{% for z in zones %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}</select>
+  <select class="form-select form-select-sm" id="aWaste" aria-label="Category"><option value="">All categories</option><option value="PERISHABLE">Perishable</option><option value="NON_PERISHABLE">Non-perishable</option></select>
+  <select class="form-select form-select-sm" id="aPeriod" aria-label="Grouping"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select>
+  <button class="btn btn-sm btn-primary ms-auto" id="aApply"><i class="bi bi-funnel me-1"></i>Apply</button>
+</div></div>
+
+<div class="row g-3 mb-3" id="ledgers"></div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-8"><div class="eco-card h-100"><div class="card-header-eco"><h2>Waste collected over time</h2></div><div class="card-body-eco"><div class="chart-box"><canvas id="cTime"></canvas></div></div></div></div>
+  <div class="col-xl-4"><div class="eco-card h-100"><div class="card-header-eco"><h2>Waste by zone</h2></div><div class="card-body-eco"><div class="chart-box"><canvas id="cZone"></canvas></div></div></div></div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="eco-card h-100"><div class="card-header-eco"><h2>Collector performance</h2></div><div class="card-body-eco"><div class="chart-box"><canvas id="cCollectors"></canvas></div></div></div></div>
+  <div class="col-lg-6"><div class="eco-card h-100"><div class="card-header-eco"><h2>Request outcomes</h2><span class="small text-muted" id="perfText"></span></div><div class="card-body-eco"><div class="chart-box"><canvas id="cOutcome"></canvas></div></div></div></div>
+</div>
+<div class="row g-3">
+  <div class="col-lg-6"><div class="eco-card h-100"><div class="card-header-eco"><h2>Sensor reading quality</h2></div><div class="card-body-eco"><div class="chart-box"><canvas id="cReadings"></canvas></div></div></div></div>
+  <div class="col-lg-6"><div class="eco-card h-100"><div class="card-header-eco"><h2>Main bin capacity utilisation</h2></div><div class="card-body-eco"><div class="chart-box"><canvas id="cMain"></canvas></div></div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  const { api, kg, esc } = Eco;
+  const C = ["#16A34A", "#0EA5E9", "#F59E0B", "#DC2626", "#14532D", "#9CA3AF", "#8B5CF6"];
+  Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+  const charts = {};
+  const draw = (id, cfg) => { if (charts[id]) charts[id].destroy(); cfg.options = Object.assign({ maintainAspectRatio: false }, cfg.options || {}); charts[id] = new Chart(document.getElementById(id), cfg); };
+  const p = () => ({ start: aStart.value, end: aEnd.value, zone: aZone.value, waste_type: aWaste.value });
+  async function load() {
+    try {
+      const [w, c, iot, mb] = await Promise.all([
+        api("/api/reports/waste/", { params: { ...p(), period: aPeriod.value } }), api("/api/reports/collections/", { params: p() }),
+        api("/api/reports/iot/", { params: p() }), api("/api/reports/main-bins/", { params: p() })]);
+      const s = w.summary;
+      const tiles = [["Collected from households", s.total_collected_kg, "recycle", "green"], ["Transferred to main bins", s.transferred_to_main_bins_kg, "arrow-left-right", "blue"],
+        ["Transported by trucks", s.transported_by_trucks_kg, "truck", "dark"], ["Delivered to facilities", s.delivered_to_facilities_kg, "building", "gray"]];
+      document.getElementById("ledgers").innerHTML = tiles.map(([l, v, i, t]) => `<div class="col-md-6 col-xl-3"><div class="eco-card kpi tone-${t}"><div class="kpi-icon"><i class="bi bi-${i}"></i></div>
+        <div><div class="kpi-value">${kg(v)}</div><div class="kpi-label">${l}</div></div></div></div>`).join("") +
+        `<div class="col-12"><div class="small text-muted"><i class="bi bi-info-circle me-1"></i>The four ledgers are tracked separately. Only the household collection figure counts as waste collected, so a transfer is never counted twice.
+         Reconciliation: ${kg(w.reconciliation.collected_not_transferred_kg)} collected but not yet transferred · ${w.reconciliation.discrepancies.length} discrepancies above ${w.reconciliation.tolerance_percent}% tolerance.</div></div>`;
+      draw("cTime", { type: "line", data: { labels: w.timeseries.labels, datasets: [
+        { label: "Perishable (kg)", data: w.timeseries.perishable, borderColor: C[0], backgroundColor: "rgba(22,163,74,.15)", fill: true, tension: .3 },
+        { label: "Non-perishable (kg)", data: w.timeseries.non_perishable, borderColor: C[1], backgroundColor: "rgba(14,165,233,.12)", fill: true, tension: .3 }] } });
+      draw("cZone", { type: "doughnut", data: { labels: w.by_zone.map((z) => z.zone), datasets: [{ data: w.by_zone.map((z) => z.total), backgroundColor: C }] }, options: { cutout: "60%" } });
+      draw("cCollectors", { type: "bar", data: { labels: c.collectors.map((x) => x.collector), datasets: [
+        { label: "Collections", data: c.collectors.map((x) => x.collections), backgroundColor: C[0], yAxisID: "y" },
+        { label: "kg collected", data: c.collectors.map((x) => x.total_kg), backgroundColor: C[1], yAxisID: "y1" }] },
+        options: { scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false } } } } });
+      document.getElementById("perfText").textContent = `completion ${c.completion_rate}% · avg response ${c.avg_response_minutes ?? "—"} min · ${c.delayed} delayed`;
+      draw("cOutcome", { type: "pie", data: { labels: Object.keys(c.by_status), datasets: [{ data: Object.values(c.by_status), backgroundColor: C }] } });
+      draw("cReadings", { type: "bar", data: { labels: Object.keys(iot.readings_by_disposition), datasets: [{ label: "Readings", data: Object.values(iot.readings_by_disposition), backgroundColor: [C[0], C[2], C[3], C[5]] }] },
+        options: { plugins: { legend: { display: false }, subtitle: { display: true, text: `${iot.online} online · ${iot.offline} offline · ${iot.never_seen} never seen of ${iot.total_devices} devices` } } } });
+      draw("cMain", { type: "bar", data: { labels: mb.main_bins.map((b) => b.code), datasets: [
+        { label: "Fill level %", data: mb.main_bins.map((b) => b.fill_level_percent), backgroundColor: C[0] },
+        { label: "Weight utilisation %", data: mb.main_bins.map((b) => b.weight_utilization_percent), backgroundColor: C[2] }] }, options: { scales: { y: { beginAtZero: true, suggestedMax: 100 } } } });
+    } catch (e) { Eco.toast(e.detail, "danger"); }
+  }
+  aApply.addEventListener("click", load);
+  load();
+})();
+</script>
+{% endblock %}

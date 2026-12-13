@@ -1,0 +1,56 @@
+# ECOSMART RWANDA – production-style stack: PostgreSQL + Mosquitto + Django (web, MQTT listener, scheduler)
+#   cp backend/.env.example backend/.env   (fill in secrets: DJANGO_SECRET_KEY, DB_PASSWORD, MQTT_PASSWORD …)
+#   docker compose up -d --build
+#   docker compose exec web python manage.py createsuperuser
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ecosmart}
+      POSTGRES_USER: ${DB_USER:-ecosmart}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ecosmart}"]
+      interval: 10s
+      retries: 5
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports: ["8883:8883"]          # TLS for devices; 1883 stays on the internal network
+    volumes:
+      - ./iot/mqtt/config:/mosquitto/config
+      - ./iot/mqtt/certs:/mosquitto/certs:ro
+      - mqttdata:/mosquitto/data
+
+  web: &django
+    build: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      DB_ENGINE: postgres
+      DB_HOST: db
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_ALLOW_INSECURE: "True"   # backend <-> broker traffic stays inside the private Docker network
+    depends_on:
+      db: {condition: service_healthy}
+      mosquitto: {condition: service_started}
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3"
+    ports: ["8000:8000"]           # put a TLS reverse proxy (nginx/caddy) in front in production
+
+  mqtt-listener:
+    <<: *django
+    ports: []
+    command: python manage.py run_mqtt_listener --periodic-interval 0
+
+  scheduler:
+    <<: *django
+    ports: []
+    command: python manage.py run_periodic_tasks --loop --interval 60
+
+volumes:
+  pgdata:
+  mqttdata:

@@ -1,0 +1,1263 @@
+{% extends "base.html" %}
+{% block heading %}<i class="bi bi-sliders me-2 text-eco"></i>Sensor simulator{% endblock %}
+
+{% block content %}
+{% if not enabled %}
+<div class="alert alert-warning">The simulator is disabled. Enable <code>iot.simulator_enabled</code> in <a href="{% url 'dashboard:resource' 'settings' %}">System settings</a>.</div>
+{% endif %}
+<ul class="nav nav-pills sim-tabs mb-3 gap-1 flex-wrap" role="tablist">
+  <li class="nav-item" role="presentation"><button class="nav-link active" id="tabRun" data-bs-toggle="pill" data-bs-target="#pRun" type="button" role="tab" aria-controls="pRun" aria-selected="true"><i class="bi bi-activity me-1"></i>Live simulation</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="tabScenario" data-bs-toggle="pill" data-bs-target="#pScenario" type="button" role="tab" aria-controls="pScenario" aria-selected="false"><i class="bi bi-diagram-3 me-1"></i>Fault scenarios</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="tabLive" data-bs-toggle="pill" data-bs-target="#pLive" type="button" role="tab" aria-controls="pLive" aria-selected="false"><i class="bi bi-tools me-1"></i>Manual tools</button></li>
+</ul>
+<div class="tab-content">
+<!-- ============================================================ live simulation (default) -->
+<div class="tab-pane fade show active" id="pRun" role="tabpanel" aria-labelledby="tabRun">
+  <section class="eco-card mb-3" aria-label="Simulation controls">
+    <div class="card-body-eco">
+      <div class="row g-3 align-items-end">
+        <div class="col-lg-6 col-xl-4">
+          <span class="lv-label" id="lvModeLabel">Simulation mode</span>
+          <div class="btn-group w-100" role="group" aria-labelledby="lvModeLabel">
+            <input type="radio" class="btn-check" name="lvMode" id="lvModeAll" value="ALL" checked>
+            <label class="btn btn-outline-success" for="lvModeAll"><i class="bi bi-globe2 me-1"></i>All zones <span class="lv-count" id="lvAllCount"></span></label>
+            <input type="radio" class="btn-check" name="lvMode" id="lvModeSel" value="SELECT">
+            <label class="btn btn-outline-success" for="lvModeSel"><i class="bi bi-ui-checks-grid me-1"></i>Select zones</label>
+          </div>
+        </div>
+        <div class="col-4 col-lg-2 col-xl"><label class="lv-label" for="lvInterval">Reading every</label>
+          <select class="form-select form-select-sm" id="lvInterval" data-no-search><option value="5" selected>5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option></select></div>
+        <div class="col-4 col-lg-2 col-xl"><label class="lv-label" for="lvStep">Rise per reading</label>
+          <select class="form-select form-select-sm" id="lvStep" data-no-search><option value="5">+5 %</option><option value="10" selected>+10 %</option><option value="20">+20 %</option><option value="25">+25 %</option></select></div>
+        <div class="col-4 col-lg-2 col-xl"><label class="lv-label" for="lvDuration">Run for</label>
+          <select class="form-select form-select-sm" id="lvDuration" data-no-search><option value="15">15 min</option><option value="30" selected>30 min</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="0">Until stopped</option></select></div>
+        <div class="col-12 col-xl-auto d-flex gap-2">
+          <button type="button" class="btn btn-success flex-fill text-nowrap" id="lvStart"><i class="bi bi-play-fill me-1"></i>Run simulation</button>
+          <button type="button" class="btn btn-outline-danger" id="lvStop" disabled title="Stop simulation" aria-label="Stop simulation"><i class="bi bi-stop-fill"></i></button>
+        </div>
+      </div>
+      <div class="lv-zones d-none mt-3" id="lvZones" role="group" aria-label="Zones to simulate"></div>
+      <div class="d-flex flex-wrap gap-3 align-items-center mt-3 pt-3 border-top small">
+        <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="lvEmpty" checked><label class="form-check-label" for="lvEmpty">Start from 0 %</label></div>
+        <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="lvPlatform" checked><label class="form-check-label" for="lvPlatform">Send to live platform</label></div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="lvOnce" title="Raise every sensor once"><i class="bi bi-skip-forward-fill me-1"></i>One step</button>
+        <span class="text-muted"><i class="bi bi-broadcast me-1"></i>Virtual: every <strong id="lvEvery">5 s</strong> · Physical: every hour</span>
+        <div class="ms-auto lv-status" id="lvStatus" role="status" aria-live="polite"><span class="dot dot-gray me-1"></span>Idle</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="row g-3 mb-3" id="lvKpis"></div>
+
+  <div class="row g-3">
+    <div class="col-xxl-8">
+      <section class="eco-card h-100" aria-labelledby="lvRowsTitle">
+        <div class="card-header-eco flex-wrap gap-2"><h2 id="lvRowsTitle">Sensor readings</h2>
+          <div class="d-flex gap-2 ms-auto align-items-center">
+            <label class="visually-hidden" for="lvSearch">Search sensors</label>
+            <input type="search" class="form-control form-control-sm" id="lvSearch" placeholder="Search sensor, bin or household" style="width:230px">
+            <span class="small text-muted text-nowrap" id="lvUpdated"></span>
+          </div></div>
+        <div class="table-responsive lv-table-wrap"><table class="table eco-table lv-table mb-0">
+          <thead><tr><th>Sensor</th><th>Bin</th><th style="min-width:200px">Fill level</th><th>Status</th><th>Updated</th></tr></thead>
+          <tbody id="lvRows"><tr><td colspan="5"><div class="p-3"><div class="skeleton mb-2"></div><div class="skeleton"></div></div></td></tr></tbody>
+        </table></div>
+      </section>
+    </div>
+    <div class="col-xxl-4">
+      <section class="eco-card h-100" aria-labelledby="lvBinTitle">
+        <div class="card-header-eco"><h2 id="lvBinTitle">Latest readings of this bin</h2><a class="small d-none" id="lvBinLink" href="#">Bin details</a></div>
+        <div id="lvBin"><div class="empty-state py-5"><i class="bi bi-hand-index"></i>Click a sensor to see its readings</div></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ fault scenarios (actual level vs sensor reading) -->
+<div class="tab-pane fade" id="pScenario" role="tabpanel" aria-labelledby="tabScenario">
+  <div class="d-flex flex-wrap gap-3 align-items-center small text-muted mb-3">
+    <span><i class="bi bi-shield-check text-eco me-1"></i>Set the real bin level and what the sensor reports, then compare.</span>
+    <span class="ms-auto"><span class="dot dot-red me-1"></span>Full / critical</span>
+    <span><span class="dot dot-orange me-1"></span>Mismatch</span>
+    <span><span class="dot dot-green me-1"></span>Normal</span>
+    <span><span class="dot dot-gray me-1"></span>Untested</span>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-xl-8">
+      <!-- 1. mode -->
+      <section class="eco-card mb-3" aria-labelledby="hMode">
+        <div class="card-header-eco"><h2 id="hMode"><span class="sim-step">1</span>Simulation mode</h2></div>
+        <div class="card-body-eco"><div class="row g-2">
+          <div class="col-md-6"><button type="button" class="sim-choice active" id="modeAll" aria-pressed="true">
+            <i class="bi bi-globe2 sim-choice-icon"></i>
+            <span><span class="sim-choice-title d-block">Simulate All Zones</span><span class="small text-muted" id="modeAllText">Every virtual sensor</span></span></button></div>
+          <div class="col-md-6"><button type="button" class="sim-choice" id="modeSelect" aria-pressed="false">
+            <i class="bi bi-ui-checks-grid sim-choice-icon"></i>
+            <span><span class="sim-choice-title d-block">Select Zones</span><span class="small text-muted">Pick zones and sensors</span></span></button></div>
+        </div></div>
+      </section>
+
+      <!-- 2. zones -->
+      <section class="eco-card mb-3 d-none" id="zoneCard" aria-labelledby="hZones">
+        <div class="card-header-eco"><h2 id="hZones"><span class="sim-step">2</span>Zone selection</h2>
+          <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-secondary" id="zAll">Select all</button><button type="button" class="btn btn-outline-secondary" id="zNone">Clear</button></div></div>
+        <div class="card-body-eco"><div class="row g-2" id="zoneGrid"></div></div>
+      </section>
+
+      <!-- 3. sensors -->
+      <section class="eco-card mb-3" aria-labelledby="hSensors">
+        <div class="card-header-eco"><h2 id="hSensors"><span class="sim-step" id="stepSensors">2</span>Sensors</h2><span class="small text-muted" id="sensorCount"></span></div>
+        <div class="card-body-eco">
+          <div class="border rounded-3 p-2 p-md-3 mb-3" style="background:#FAFBFA">
+            <div class="small fw-semibold mb-2">Set the ticked sensors</div>
+            <div class="row g-2 align-items-end">
+              <div class="col-sm-6 col-lg-4"><label class="form-label small mb-1" for="bCond">Actual waste bin condition</label>
+                <select class="form-select form-select-sm" id="bCond"></select></div>
+              <div class="col-6 col-sm-2 col-lg-2"><label class="form-label small mb-1" for="bPct">Fill %</label>
+                <input type="number" class="form-control form-control-sm" id="bPct" min="0" max="100" step="1" value="100"></div>
+              <div class="col-6 col-sm-4 col-lg-3"><label class="form-label small mb-1" for="bRead">Virtual sensor reading</label>
+                <select class="form-select form-select-sm" id="bRead"><option value="NOT_FULL">NOT FULL</option><option value="FULL">FULL</option></select></div>
+              <div class="col-lg-3"><button type="button" class="btn btn-sm btn-outline-primary w-100" id="bApply"><i class="bi bi-check2-all me-1"></i>Apply to ticked</button></div>
+            </div>
+            <div class="d-flex flex-wrap gap-2 mt-2 align-items-center">
+              <span class="small text-muted">Scenario presets:</span>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-scn="1" title="Bin 100% full, sensor reports FULL">1 · Full / FULL</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-scn="2" title="Bin 100% full, sensor reports NOT FULL">2 · Full / NOT FULL</button>
+              <button type="button" class="btn btn-sm btn-outline-warning" data-scn="3" title="Bin partly filled, sensor reports FULL">3 · Not full / FULL</button>
+              <button type="button" class="btn btn-sm btn-outline-success" data-scn="4" title="Bin partly filled, sensor reports NOT FULL">4 · Not full / NOT FULL</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-scn="mix" title="Give the ticked sensors scenarios 1, 2, 3, 4, 1, … in turn">Mix 1–4</button>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" id="tickAll"><label class="form-check-label small" for="tickAll">Tick all listed sensors</label></div>
+            <label class="visually-hidden" for="sSearch">Search sensors</label>
+            <input type="search" class="form-control form-control-sm ms-auto" id="sSearch" placeholder="Search sensor or bin" style="max-width:220px">
+          </div>
+          <div class="small text-muted mb-2" id="tickHint"></div>
+          <div id="sensorList"><div class="skeleton my-2"></div><div class="skeleton my-2"></div><div class="skeleton my-2"></div></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- execution controls -->
+    <div class="col-xl-4">
+      <div class="sim-sticky">
+        <section class="eco-card mb-3" aria-labelledby="hRun">
+          <div class="card-header-eco"><h2 id="hRun"><span class="sim-step" id="stepRun">3</span>Run simulation</h2></div>
+          <div class="card-body-eco">
+            <div class="small mb-3" id="runSummary"></div>
+            <div class="form-check form-switch mb-1">
+              <input class="form-check-input" type="checkbox" role="switch" id="applyPlatform" checked>
+              <label class="form-check-label small fw-semibold" for="applyPlatform">Send sensor data to the live platform</label>
+            </div>
+            <div class="form-text mt-0 mb-3" id="applyHelp"></div>
+            <div class="d-grid gap-2">
+              <button type="button" class="btn btn-primary" id="btnAll"><i class="bi bi-globe2 me-1"></i>Simulate All Zones</button>
+              <button type="button" class="btn btn-outline-primary" id="btnSelected"><i class="bi bi-ui-checks-grid me-1"></i>Simulate Selected Zones</button>
+            </div>
+            <hr>
+            <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="btnReset"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset Simulation</button>
+            <div class="form-text">Back to 0 %, NOT FULL. History is kept.</div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. results -->
+  <section class="eco-card mb-3" id="resultsCard" aria-labelledby="hResults">
+    <div class="card-header-eco flex-wrap"><h2 id="hResults"><span class="sim-step" id="stepResults">4</span>Simulation results</h2><span class="small text-muted" id="resultsMeta"></span></div>
+    <div class="card-body-eco">
+      <div id="resultsEmpty" class="empty-state py-4"><i class="bi bi-clipboard-data"></i>No results yet</div>
+      <div id="resultsBody" class="d-none">
+        <div id="resultsAlerts"></div>
+        <div class="row g-3 mb-3" id="resultsKpis"></div>
+        <div class="row g-3 mb-3">
+          <div class="col-lg-5"><div class="border rounded-3 p-3 h-100"><div class="small fw-semibold mb-2">Outcome distribution</div><div class="chart-box" style="height:230px"><canvas id="cOutcomes" role="img" aria-label="Doughnut chart of simulation outcomes"></canvas></div></div></div>
+          <div class="col-lg-7"><div class="border rounded-3 p-3 h-100"><div class="small fw-semibold mb-2">Outcomes per zone</div><div class="chart-box" style="height:230px"><canvas id="cZones" role="img" aria-label="Stacked bar chart of outcomes per zone"></canvas></div></div></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-2 align-items-center" id="resultFilter" role="group" aria-label="Filter results"></div>
+        <div class="table-responsive"><table class="table eco-table mb-0">
+          <thead><tr><th>Zone</th><th>Bin ID</th><th>Sensor ID</th><th>Actual bin level</th><th>Sensor reading</th><th>Simulation result</th><th>Notification</th><th>Platform update</th></tr></thead>
+          <tbody id="resultsRows"></tbody>
+        </table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. history -->
+  <section class="eco-card" aria-labelledby="hHistory">
+    <div class="card-header-eco"><h2 id="hHistory"><span class="sim-step">5</span>Simulation history</h2><button type="button" class="btn btn-sm btn-link" id="hRefresh"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div>
+    <div class="table-toolbar">
+      <label class="visually-hidden" for="hFromDate">From date</label><input type="date" class="form-control form-control-sm" id="hFromDate" title="From date">
+      <label class="visually-hidden" for="hToDate">To date</label><input type="date" class="form-control form-control-sm" id="hToDate" title="To date">
+      <label class="visually-hidden" for="hZone">Zone</label><select class="form-select form-select-sm" id="hZone"><option value="">All zones</option></select>
+      <label class="visually-hidden" for="hSensor">Sensor</label><select class="form-select form-select-sm" id="hSensor"><option value="">All sensors</option></select>
+      <label class="visually-hidden" for="hOutcome">Result</label><select class="form-select form-select-sm" id="hOutcome"><option value="">All results</option>
+        <option value="FULL_BIN_DETECTED">Full bin detected</option><option value="MISSED_DETECTION">Missed detection</option><option value="FALSE_POSITIVE">False positive</option><option value="NORMAL_OPERATION">Normal operation</option></select>
+      <label class="visually-hidden" for="hNotif">Notification</label><select class="form-select form-select-sm" id="hNotif"><option value="">Any notification status</option>
+        <option value="SENT">Notification sent</option><option value="SUPPRESSED">Duplicate suppressed</option><option value="NONE">No notification</option></select>
+      <label class="visually-hidden" for="hScope">Scope</label><select class="form-select form-select-sm" id="hScope"><option value="">Any scope</option><option value="ALL_ZONES">All zones</option><option value="SELECTED_ZONES">Selected zones</option></select>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="hClear">Clear filters</button>
+    </div>
+    <div class="table-responsive"><table class="table eco-table mb-0">
+      <thead><tr><th>Simulation</th><th>Date &amp; time</th><th>Scope</th><th>Zone</th><th>Bin</th><th>Sensor</th><th>Actual %</th><th>Actual condition</th><th>Sensor reading</th><th>Result</th><th>Notification</th></tr></thead>
+      <tbody id="historyRows"></tbody>
+    </table></div>
+    <div class="table-footer"><span id="hInfo"></span>
+      <div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-secondary" id="hPrev" aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><button type="button" class="btn btn-outline-secondary" id="hNext" aria-label="Next page"><i class="bi bi-chevron-right"></i></button></div></div>
+  </section>
+</div>
+
+<!-- ============================================================ live pipeline tools (readings through the real ingest pipeline) -->
+<div class="tab-pane fade" id="pLive" role="tabpanel" aria-labelledby="tabLive">
+<p class="small text-muted mb-3"><i class="bi bi-info-circle text-eco me-1"></i>Send one reading as if a bin node reported it. It goes through the normal pipeline.</p>
+<div class="row g-3">
+  <!-- bin picker + live state -->
+  <div class="col-lg-4">
+    <div class="eco-card p-3 mb-3">
+      <h2 class="fs-6 fw-bold mb-3">1. Choose a bin</h2>
+      <label class="form-label small" for="sZone">Zone</label>
+      <select class="form-select form-select-sm mb-2" id="sZone"><option value="">All my zones</option>{% for z in zones %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}</select>
+      <label class="form-label small" for="sBin">Bin</label>
+      <select class="form-select form-select-sm" id="sBin"><option value="">Loading…</option></select>
+      
+    </div>
+    <div class="eco-card p-3" id="state"><div class="empty-state py-3"><i class="bi bi-trash3"></i>Select a bin</div></div>
+  </div>
+
+  <!-- actions -->
+  <div class="col-lg-8">
+    <div class="eco-card">
+      <ul class="nav nav-tabs px-3 pt-2" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tReading" type="button" role="tab"><i class="bi bi-broadcast me-1"></i>Single reading</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tHistory" type="button" role="tab"><i class="bi bi-graph-up me-1"></i>History</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tZone" type="button" role="tab"><i class="bi bi-grid-3x3-gap me-1"></i>Whole zone</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tOffline" type="button" role="tab"><i class="bi bi-wifi-off me-1"></i>Offline</button></li>
+      </ul>
+      <div class="tab-content p-3">
+        <!-- single reading -->
+        <div class="tab-pane fade show active" id="tReading" role="tabpanel">
+          <div class="mb-3 d-flex flex-wrap gap-2" aria-label="Presets">
+            <span class="small text-muted align-self-center me-1">Presets:</span>
+            <button class="btn btn-sm btn-outline-success" data-preset="empty">Empty 0%</button>
+            <button class="btn btn-sm btn-outline-success" data-preset="half">Half 50%</button>
+            <button class="btn btn-sm btn-outline-warning" data-preset="almost">Almost full 85%</button>
+            <button class="btn btn-sm btn-outline-danger" data-preset="full">Full 97%</button>
+            <button class="btn btn-sm btn-outline-danger" data-preset="overweight">Overweight</button>
+            <button class="btn btn-sm btn-outline-danger" data-preset="hot">Hot (50 °C)</button>
+            <button class="btn btn-sm btn-outline-secondary" data-preset="error">Sensor error</button>
+            <button class="btn btn-sm btn-outline-secondary" data-preset="night">Night, low battery</button>
+            <button class="btn btn-sm btn-outline-warning" data-preset="sunny">Sunny, charging</button>
+          </div>
+          <form id="fReading" class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold" for="rFill">Fill level (ultrasonic) <span class="text-eco" id="rFillOut">50%</span></label>
+              <input type="range" class="form-range" id="rFill" min="0" max="100" step="1" value="50">
+              <div class="form-text" id="rDistance">Distance sensor → waste: —</div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold" for="rWeight">Weight (load cell, kg)</label>
+              <div class="input-group input-group-sm">
+                <input type="number" class="form-control" id="rWeight" step="0.1" min="0" placeholder="auto" disabled>
+                <div class="input-group-text"><input class="form-check-input mt-0 me-1" type="checkbox" id="rAutoWeight" checked><label for="rAutoWeight" class="small">auto</label></div>
+              </div>
+              
+            </div>
+            <div class="col-md-4" id="rTempWrap">
+              <label class="form-label small fw-semibold" for="rTemp">Temperature (°C)</label>
+              <input type="number" class="form-control form-control-sm" id="rTemp" step="0.5" value="26">
+              
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold" for="rBattery">Battery <span class="text-eco" id="rBatteryOut">80%</span></label>
+              <input type="range" class="form-range" id="rBattery" min="0" max="100" value="80">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold" for="rSolar"><i class="bi bi-sun text-warning"></i> Solar panel (V)</label>
+              <div class="input-group input-group-sm">
+                <input type="number" class="form-control" id="rSolar" step="0.1" min="0" max="30" placeholder="auto" disabled>
+                <div class="input-group-text"><input class="form-check-input mt-0 me-1" type="checkbox" id="rAutoSolar" checked><label for="rAutoSolar" class="small">time of day</label></div>
+              </div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold" for="rCharging">Charging</label>
+              <select class="form-select form-select-sm" id="rCharging"><option value="">Auto (panel &gt; 4.5 V)</option><option value="true">Yes</option><option value="false">No</option></select>
+            </div>
+            <div class="col-md-4 d-flex align-items-end">
+              <div class="form-check"><input class="form-check-input" type="checkbox" id="rError"><label class="form-check-label small" for="rError">Device reports a sensor error</label></div>
+            </div>
+            <div class="col-md-4 d-flex align-items-end justify-content-md-end">
+              <button class="btn btn-primary w-100" type="submit" id="bSend"><i class="bi bi-send me-1"></i>Send reading</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- history -->
+        <div class="tab-pane fade" id="tHistory" role="tabpanel">
+          <p class="small text-muted">Past readings for charts and reports.</p>
+          <form id="fHistory" class="row g-3">
+            <div class="col-6 col-md-3"><label class="form-label small" for="hFrom">From fill %</label><input type="number" class="form-control form-control-sm" id="hFrom" value="5" min="0" max="100"></div>
+            <div class="col-6 col-md-3"><label class="form-label small" for="hTo">To fill %</label><input type="number" class="form-control form-control-sm" id="hTo" value="90" min="0" max="100"></div>
+            <div class="col-6 col-md-3"><label class="form-label small" for="hHours">Over the last (hours)</label><input type="number" class="form-control form-control-sm" id="hHours" value="48" min="1" max="720"></div>
+            <div class="col-6 col-md-3"><label class="form-label small" for="hCount">Number of readings</label><input type="number" class="form-control form-control-sm" id="hCount" value="24" min="2" max="200"></div>
+            <div class="col-12"><button class="btn btn-primary" type="submit"><i class="bi bi-graph-up-arrow me-1"></i>Generate history</button></div>
+          </form>
+        </div>
+
+        <!-- zone -->
+        <div class="tab-pane fade" id="tZone" role="tabpanel">
+          <p class="small text-muted">One random reading for every simulated bin of the zone.</p>
+          <form id="fZone" class="row g-3">
+            <div class="col-md-4"><label class="form-label small" for="zZone">Zone</label>
+              <select class="form-select form-select-sm" id="zZone"><option value="">All my zones</option>{% for z in zones %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}</select></div>
+            <div class="col-6 col-md-2"><label class="form-label small" for="zMin">Min fill %</label><input type="number" class="form-control form-control-sm" id="zMin" value="10" min="0" max="100"></div>
+            <div class="col-6 col-md-2"><label class="form-label small" for="zMax">Max fill %</label><input type="number" class="form-control form-control-sm" id="zMax" value="100" min="0" max="100"></div>
+            <div class="col-md-4 d-flex align-items-end"><button class="btn btn-primary w-100" type="submit"><i class="bi bi-shuffle me-1"></i>Fill zone randomly</button></div>
+          </form>
+        </div>
+
+        <!-- offline -->
+        <div class="tab-pane fade" id="tOffline" role="tabpanel">
+          <p class="small text-muted">The device stops reporting and is marked OFFLINE. Any new reading brings it back.</p>
+          <button class="btn btn-outline-danger" id="bOffline"><i class="bi bi-wifi-off me-1"></i>Make the selected device go offline</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="eco-card mt-3">
+      <div class="card-header-eco"><h2>Pipeline test log</h2><button class="btn btn-sm btn-link" id="bClear">Clear</button></div>
+      <div class="table-responsive"><table class="table eco-table mb-0">
+        <thead><tr><th>Time</th><th>Action</th><th>Bin</th><th>Result</th><th>Bin status</th><th>Fill / weight</th><th>Collection</th><th>Issues</th></tr></thead>
+        <tbody id="log"><tr><td colspan="8"><div class="empty-state py-3"><i class="bi bi-inbox"></i>No simulations yet</div></td></tr></tbody>
+      </table></div>
+    </div>
+
+    <div class="eco-card mt-3">
+      <div class="card-header-eco"><h2>Latest readings of this bin</h2><a class="small" id="aReadings" href="{% url 'dashboard:resource' 'readings' %}">All readings</a></div>
+      <div class="table-responsive"><table class="table eco-table mb-0">
+        <thead><tr><th>Recorded</th><th>Source</th><th>Fill</th><th>Weight</th><th>Temp</th><th>Battery</th><th>Solar</th><th>Result</th></tr></thead>
+        <tbody id="readings"></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  const { api, esc, badge, fillBar, kg, fmtDate, timeAgo, toast, errorText } = Eco;
+  const $ = (id) => document.getElementById(id);
+  const PRESELECT = "{{ preselect|escapejs }}";
+  let bins = [];
+  let current = null;
+  let device = null;
+
+  // ---------------------------------------------------------- bin list & state
+  async function loadBins() {
+    const params = { is_active: "true", page_size: 200, zone: $("sZone").value };
+    const d = await api("/api/bins/", { params });
+    bins = d.results.filter((b) => b.device_id);
+    $("sBin").innerHTML = bins.length
+      ? bins.map((b) => `<option value="${b.id}">${esc(b.code)} · ${esc(b.category === "MAIN" ? (b.collection_point_name || "Main bin") : (b.household_name || ""))} · ${b.waste_type === "PERISHABLE" ? "Perishable" : "Non-perishable"} (${esc(b.device_id)})</option>`).join("")
+      : '<option value="">No bins with an IoT device</option>';
+    if (PRESELECT && bins.some((b) => String(b.id) === PRESELECT) && !current) $("sBin").value = PRESELECT;
+    await selectBin();
+  }
+
+  async function selectBin() {
+    const id = $("sBin").value;
+    current = bins.find((b) => String(b.id) === id) || null;
+    if (!current) { $("state").innerHTML = '<div class="empty-state py-3"><i class="bi bi-trash3"></i>Select a bin</div>'; $("readings").innerHTML = ""; return; }
+    $("rTempWrap").style.display = current.waste_type === "PERISHABLE" ? "" : "none";
+    $("aReadings").href = `/manage/readings/?bin=${current.id}`;
+    updateDistance();
+    await refreshState();
+  }
+
+  async function refreshState() {
+    if (!current) return;
+    const [b, devs, rs] = await Promise.all([
+      api(`/api/bins/${current.id}/`),
+      api("/api/iot/devices/", { params: { search: current.code, page_size: 5 } }),
+      api("/api/iot/readings/", { params: { bin: current.id, page_size: 10 } }),
+    ]);
+    current = b;
+    device = devs.results.find((d) => d.bin === b.id) || null;
+    const solar = device && device.solar_voltage !== null ? `${parseFloat(device.solar_voltage).toFixed(1)} V` : "—";
+    $("state").innerHTML = `
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div><div class="fw-bold">${esc(b.code)}</div><div class="small text-muted">${esc(b.category === "MAIN" ? b.collection_point_name : b.household_name || "")} · ${esc(b.zone_name)}</div></div>
+        ${badge(b.waste_type)}</div>
+      <div class="row text-center g-2 my-2">
+        <div class="col-4"><div class="gauge">${parseFloat(b.fill_level_percent).toFixed(0)}%</div><div class="small text-muted">Fill</div></div>
+        <div class="col-4"><div class="gauge">${parseFloat(b.current_weight_kg).toFixed(1)}</div><div class="small text-muted">kg of ${parseFloat(b.max_weight_kg).toFixed(0)}</div></div>
+        <div class="col-4"><div class="gauge">${b.temperature_c !== null ? parseFloat(b.temperature_c).toFixed(0) + "°" : "—"}</div><div class="small text-muted">Temp</div></div>
+      </div>
+      ${fillBar(b.fill_level_percent)}
+      <div class="d-flex justify-content-between mt-2 small"><span>${badge(b.status)}</span><span class="text-muted">${b.last_reading_at ? timeAgo(b.last_reading_at) : "no reading yet"}</span></div>
+      <hr class="my-2">
+      <div class="small d-flex flex-wrap gap-3">
+        <span><i class="bi bi-cpu me-1"></i>${esc(b.device_id || "—")} ${device ? badge(device.connection_status) : ""}</span>
+        <span><i class="bi bi-sun text-warning me-1"></i>${device ? esc(device.power_source) : "—"} · ${solar}${device && device.is_charging ? ' <i class="bi bi-lightning-charge-fill text-success" title="charging"></i>' : ""}</span>
+        <span><i class="bi bi-battery-half me-1"></i>${device && device.battery_percentage !== null ? device.battery_percentage + "%" : "—"}${device && device.power_mode && device.power_mode !== "NORMAL" ? " · " + badge(device.power_mode) : ""}</span>
+      </div>
+      ${b.open_request ? `<div class="alert alert-warning small mt-2 mb-0 py-2"><i class="bi bi-clipboard-check me-1"></i>Open ${b.category === "MAIN" ? "truck request" : "request"} ${b.category === "MAIN" ? esc(b.open_request.code) : `<a href="/requests/${b.open_request.id}/">${esc(b.open_request.code)}</a>`} · ${badge(b.open_request.status)}</div>` : ""}
+      <a class="btn btn-sm btn-outline-secondary w-100 mt-2" href="/bins/${b.id}/"><i class="bi bi-graph-up me-1"></i>Bin details & charts</a>`;
+    $("readings").innerHTML = rs.results.length ? rs.results.map((r) => `<tr>
+        <td class="small">${fmtDate(r.recorded_at)}</td><td class="small">${esc(r.source)}</td>
+        <td>${r.fill_level_percent !== null ? parseFloat(r.fill_level_percent).toFixed(0) + "%" : "—"}</td><td>${kg(r.weight_kg)}</td>
+        <td>${r.temperature_c !== null ? parseFloat(r.temperature_c).toFixed(1) + "°" : "—"}</td><td>${r.battery_percentage ?? "—"}%</td>
+        <td>${r.solar_voltage !== null ? parseFloat(r.solar_voltage).toFixed(1) + " V" + (r.is_charging ? " ⚡" : "") : "—"}</td><td>${badge(r.disposition)}</td></tr>`).join("")
+      : '<tr><td colspan="8"><div class="empty-state py-3">No readings yet</div></td></tr>';
+  }
+
+  // ---------------------------------------------------------- form helpers
+  function updateDistance() {
+    $("rFillOut").textContent = `${$("rFill").value}%`;
+    $("rBatteryOut").textContent = `${$("rBattery").value}%`;
+    if (current) {
+      const h = parseFloat(current.height_cm);
+      $("rDistance").textContent = `Distance sensor → waste: ${(h * (1 - $("rFill").value / 100)).toFixed(1)} cm (bin height ${h.toFixed(0)} cm)`;
+    }
+  }
+  $("rFill").addEventListener("input", updateDistance);
+  $("rBattery").addEventListener("input", updateDistance);
+  $("rAutoWeight").addEventListener("change", () => { $("rWeight").disabled = $("rAutoWeight").checked; if ($("rAutoWeight").checked) $("rWeight").value = ""; });
+  $("rAutoSolar").addEventListener("change", () => { $("rSolar").disabled = $("rAutoSolar").checked; if ($("rAutoSolar").checked) $("rSolar").value = ""; });
+
+  function setManual(weight, solar) {
+    if (weight !== undefined) { $("rAutoWeight").checked = weight === null; $("rWeight").disabled = weight === null; $("rWeight").value = weight ?? ""; }
+    if (solar !== undefined) { $("rAutoSolar").checked = solar === null; $("rSolar").disabled = solar === null; $("rSolar").value = solar ?? ""; }
+  }
+
+  const PRESETS = {
+    empty: () => { $("rFill").value = 0; setManual(null); $("rError").checked = false; },
+    half: () => { $("rFill").value = 50; setManual(null); $("rError").checked = false; },
+    almost: () => { $("rFill").value = 85; setManual(null); $("rError").checked = false; },
+    full: () => { $("rFill").value = 97; setManual(null); $("rError").checked = false; },
+    overweight: () => { $("rFill").value = 90; setManual(current ? (parseFloat(current.max_weight_kg) * 1.3).toFixed(1) : 60); $("rError").checked = false; },
+    hot: () => { $("rFill").value = 60; $("rTemp").value = 50; setManual(null); $("rError").checked = false; },
+    error: () => { $("rError").checked = true; },
+    night: () => { $("rBattery").value = 8; setManual(undefined, 0); $("rCharging").value = "false"; $("rError").checked = false; },
+    sunny: () => { $("rBattery").value = 65; setManual(undefined, 6.1); $("rCharging").value = "true"; $("rError").checked = false; },
+  };
+  document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => { PRESETS[b.dataset.preset](); updateDistance(); }));
+
+  // ---------------------------------------------------------- actions
+  function logRow(action, r) {
+    const tbody = $("log");
+    if (tbody.querySelector(".empty-state")) tbody.innerHTML = "";
+    const coll = r.collection_request
+      ? (r.collection_request_id ? `<a href="/requests/${r.collection_request_id}/">${esc(r.collection_request)}</a>` : esc(r.collection_request)) : "—";
+    const fill = r.fill_level_percent !== undefined ? `${parseFloat(r.fill_level_percent).toFixed(0)}% · ${kg(r.current_weight_kg)}` : "—";
+    tbody.insertAdjacentHTML("afterbegin", `<tr><td class="small">${new Date().toLocaleTimeString()}</td><td>${esc(action)}</td><td>${esc(r.bin_code || "—")}</td>
+      <td>${badge(r.disposition)}</td><td>${badge(r.bin_status)}</td><td class="small">${fill}</td><td>${coll}</td><td class="small">${(r.issues || []).map(esc).join(", ")}</td></tr>`);
+  }
+
+  async function run(body, label, btn) {
+    if (body.action !== "zone" && !current) { toast("Choose a bin first.", "warning"); return; }
+    const original = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Working…'; }
+    try {
+      const r = await api("/api/iot/simulate/", { method: "POST", body });
+      if (body.action === "zone") {
+        r.results.forEach((x) => logRow("Zone fill", x));
+        toast(`${r.readings_created} readings sent${r.collection_requests.length ? ` · ${r.collection_requests.length} collection request(s) created` : ""}.`, "success");
+      } else if (body.action === "history") {
+        logRow(`History (${r.readings_created})`, r);
+        toast(`${r.readings_created} readings created: ${Object.entries(r.by_disposition).map(([k, v]) => `${v} ${k.toLowerCase()}`).join(", ")}.`, "success");
+      } else {
+        logRow(label, r);
+        toast(r.collection_request ? `Reading ${r.disposition.toLowerCase()} · collection request ${r.collection_request} created` : `Reading ${String(r.disposition).toLowerCase()}`,
+          r.accepted ? "success" : "warning");
+      }
+      await refreshState();
+    } catch (e) {
+      toast(e.data ? errorText(e.data) : (e.detail || "Simulation failed"), "danger");
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = original; }
+    }
+  }
+
+  $("fReading").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const body = { action: "reading", bin: current && current.id, fill_level: $("rFill").value, battery_percentage: parseInt($("rBattery").value, 10),
+      sensor_error: $("rError").checked, auto_weight: $("rAutoWeight").checked, auto_solar: $("rAutoSolar").checked };
+    if (!$("rAutoWeight").checked && $("rWeight").value !== "") body.weight_kg = $("rWeight").value;
+    if (!$("rAutoSolar").checked && $("rSolar").value !== "") body.solar_voltage = $("rSolar").value;
+    if ($("rCharging").value) body.charging = $("rCharging").value === "true";
+    if (current && current.waste_type === "PERISHABLE" && $("rTemp").value !== "") body.temperature_c = $("rTemp").value;
+    run(body, `Reading ${$("rFill").value}%`, $("bSend"));
+  });
+  $("fHistory").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    run({ action: "history", bin: current && current.id, from_fill: $("hFrom").value, to_fill: $("hTo").value, hours: $("hHours").value, count: $("hCount").value },
+      "History", ev.submitter);
+  });
+  $("fZone").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    run({ action: "zone", zone: $("zZone").value || null, min_fill: $("zMin").value, max_fill: $("zMax").value }, "Zone", ev.submitter);
+  });
+  $("bOffline").addEventListener("click", (ev) => run({ action: "offline", bin: current && current.id }, "Offline", ev.currentTarget));
+  $("bClear").addEventListener("click", () => { $("log").innerHTML = '<tr><td colspan="8"><div class="empty-state py-3"><i class="bi bi-inbox"></i>No simulations yet</div></td></tr>'; });
+  $("sZone").addEventListener("change", () => { current = null; loadBins(); });
+  $("sBin").addEventListener("change", selectBin);
+
+  loadBins().catch((e) => toast(e.detail || "Could not load bins", "danger"));
+})();
+</script>
+<script>
+/* Fault scenarios: virtual sensors, actual bin condition vs sensor reading (see apps/iot/scenarios.py).
+   Continuous runs are started from the Live simulation tab; this tab only follows them (settings locked). */
+(function () {
+  const { api, esc, badge, fillBar, fmtDate, timeAgo, toast, confirmDialog, errorText } = Eco;
+  const $ = (id) => document.getElementById(id) || document.createElement("div");  // some controls live in another tab
+  const ENABLED = {{ enabled|yesno:"true,false" }};
+  const OUT = {
+    FULL_BIN_DETECTED: { label: "Full bin detected", icon: "bell-fill", color: "#DC2626" },
+    MISSED_DETECTION: { label: "Missed detection", icon: "eye-slash-fill", color: "#7F1D1D" },
+    FALSE_POSITIVE: { label: "False positive", icon: "exclamation-triangle-fill", color: "#F59E0B" },
+    NORMAL_OPERATION: { label: "Normal operation", icon: "check-circle-fill", color: "#16A34A" },
+  };
+  const COND = [
+    { value: "EMPTY", label: "Empty (0%)", min: 0, max: 0, def: 0 },
+    { value: "PARTIALLY_FILLED", label: "Partially filled (1–79%)", min: 1, max: 79, def: 50 },
+    { value: "NEARLY_FULL", label: "Nearly full (80–99%)", min: 80, max: 99, def: 90 },
+    { value: "FULL", label: "Full (100%)", min: 100, max: 100, def: 100 },
+  ];
+  const S = { mode: "ALL", zones: [], sensors: {}, cfg: {}, selected: new Set(), ticked: new Set(), running: false, timer: null,
+              cycle: 0, busy: false, run: null, filter: "", hPage: 1 };
+
+  // ---------------------------------------------------------- rules (mirror of the server)
+  const condFor = (p) => (p <= 0 ? "EMPTY" : p >= 100 ? "FULL" : p >= 80 ? "NEARLY_FULL" : "PARTIALLY_FILLED");
+  const condLabel = (v) => (COND.find((c) => c.value === v) || {}).label || v;
+  function classify(pct, reading) {
+    const full = condFor(pct) === "FULL", says = reading === "FULL";
+    if (full && says) return "FULL_BIN_DETECTED";
+    if (full) return "MISSED_DETECTION";
+    if (says) return "FALSE_POSITIVE";
+    return "NORMAL_OPERATION";
+  }
+  function chip(outcome, upper = true) {
+    const o = OUT[outcome];
+    if (!o) return '<span class="sim-outcome UNTESTED"><i class="bi bi-circle"></i>Untested</span>';
+    return `<span class="sim-outcome ${outcome}"><i class="bi bi-${o.icon}"></i>${esc(upper ? o.label.toUpperCase() : o.label)}</span>`;
+  }
+  const readingBadge = (r) => r === "FULL" ? '<span class="badge badge-status st-red">FULL</span>' : '<span class="badge badge-status st-green">NOT FULL</span>';
+  function notifCell(r) {
+    if (r.notification_status === "SENT") {
+      const kind = r.outcome === "FULL_BIN_DETECTED" ? "Full-bin alert" : "False-positive alert";
+      return `<span class="badge badge-status ${r.outcome === "FULL_BIN_DETECTED" ? "st-red" : "st-orange"}"><i class="bi bi-bell me-1"></i>${kind} sent</span><div class="small text-muted">${r.notifications_created} recipient(s)</div>`;
+    }
+    if (r.notification_status === "SUPPRESSED") return '<span class="badge badge-status st-gray"><i class="bi bi-bell-slash me-1"></i>Duplicate suppressed</span><div class="small text-muted">condition unchanged</div>';
+    if (r.outcome === "MISSED_DETECTION") return '<span class="badge badge-status st-gray">None</span><div class="small text-danger">sensor did not detect the full bin</div>';
+    return '<span class="text-muted small">None</span>';
+  }
+  function platformCell(r) {
+    if (r.reported_fill_percent === null || r.reported_fill_percent === undefined) return '<span class="small text-muted">Sandbox: not sent</span>';
+    return `<div class="small text-nowrap">Sent <strong>${parseFloat(r.reported_fill_percent).toFixed(0)}%</strong> ${badge(r.reading_disposition)}</div>
+      <div class="small text-nowrap">Bin now ${badge(r.bin_status_after)}</div>
+      ${r.collection_request_code ? `<div class="small text-nowrap"><i class="bi bi-clipboard-check me-1"></i>${esc(r.collection_request_code)}</div>` : ""}`;
+  }
+  const wasteLabel = (w) => (w === "PERISHABLE" ? "Perishable" : "Non-perishable");
+
+  // ---------------------------------------------------------- load
+  async function loadOverview(overwrite = false) {
+    const d = await api("/api/iot/simulation/sensors/");
+    S.zones = d.zones;
+    S.sensors = {};
+    d.zones.forEach((z) => z.sensors.forEach((s) => {
+      S.sensors[s.id] = s;
+      if (!S.cfg[s.id] || overwrite) S.cfg[s.id] = { pct: parseFloat(s.actual_fill_percent), reading: s.sensor_reading };
+      if (s.eligible && !S.touched) S.ticked.add(s.id);
+    }));
+    S.touched = true;
+    const virtual = d.zones.reduce((n, z) => n + z.virtual_sensors, 0);
+    $("modeAllText").textContent = `${virtual} virtual sensor(s) in ${d.zones.length} zone(s)`;
+    fillHistoryFilters();
+    renderZones();
+    renderSensors();
+  }
+
+  // ---------------------------------------------------------- mode & zones
+  function setMode(mode) {
+    S.mode = mode;
+    $("modeAll").classList.toggle("active", mode === "ALL");
+    $("modeSelect").classList.toggle("active", mode === "SELECT");
+    $("modeAll").setAttribute("aria-pressed", mode === "ALL");
+    $("modeSelect").setAttribute("aria-pressed", mode === "SELECT");
+    $("zoneCard").classList.toggle("d-none", mode !== "SELECT");
+    $("stepSensors").textContent = mode === "SELECT" ? "3" : "2";
+    $("stepRun").textContent = mode === "SELECT" ? "4" : "3";
+    $("stepResults").textContent = mode === "SELECT" ? "5" : "4";
+    renderSensors();
+  }
+  function renderZones() {
+    $("zoneGrid").innerHTML = S.zones.length ? S.zones.map((z) => {
+      const on = S.selected.has(z.id);
+      return `<div class="col-sm-6 col-lg-4"><label class="sim-zone ${on ? "checked" : ""} ${z.virtual_sensors ? "" : "empty"}">
+        <div class="d-flex gap-2 align-items-start"><input class="form-check-input mt-1" type="checkbox" data-zone="${z.id}" ${on ? "checked" : ""}>
+        <div><div class="fw-semibold">${esc(z.name)}</div><div class="small text-muted">${esc(z.code)}</div>
+        <div class="small mt-1">${z.virtual_sensors ? `<span class="badge badge-status st-green">${z.virtual_sensors} virtual</span>` : '<span class="badge badge-status st-gray">No virtual sensors</span>'}
+        ${z.physical_sensors ? `<span class="badge badge-status st-blue">${z.physical_sensors} physical</span>` : ""}</div></div></div></label></div>`;
+    }).join("") : '<div class="col-12"><div class="empty-state py-3"><i class="bi bi-geo-alt"></i>No zones in your scope</div></div>';
+  }
+  function toggleZone(id, on) {
+    if (on) {
+      S.selected.add(id);
+      const z = S.zones.find((x) => x.id === id);
+      z.sensors.forEach((s) => s.eligible && S.ticked.add(s.id));  // a newly selected zone starts with all its sensors ticked
+    } else S.selected.delete(id);
+    renderZones();
+    renderSensors();
+  }
+
+  // ---------------------------------------------------------- sensors
+  const visibleZones = () => (S.mode === "ALL" ? S.zones : S.zones.filter((z) => S.selected.has(z.id)));
+  function matches(s) {
+    const q = $("sSearch").value.trim().toLowerCase();
+    return !q || [s.device_id, s.bin_code, s.bin_owner, s.name].some((v) => String(v || "").toLowerCase().includes(q));
+  }
+  function sensorRow(s) {
+    const c = S.cfg[s.id];
+    if (!s.eligible) {
+      return `<div class="sim-sensor physical"><div class="d-flex flex-wrap gap-2 align-items-center">
+        <i class="bi bi-cpu"></i><span class="fw-semibold">${esc(s.device_id)}</span><span class="badge badge-status st-blue">Physical</span>
+        <span class="small">${esc(s.bin_code)} · ${esc(s.bin_owner)}</span><span class="small ms-auto">Real hardware: excluded from virtual tests</span></div></div>`;
+    }
+    const expected = classify(c.pct, c.reading);
+    const cond = condFor(c.pct);
+    return `<div class="sim-sensor oc-${s.last_outcome || "UNTESTED"}" data-sensor="${s.id}">
+      <div class="row g-2 align-items-center">
+        <div class="col-12 col-md-7 d-flex gap-2 align-items-start">
+          <input class="form-check-input mt-1" type="checkbox" data-tick="${s.id}" ${S.ticked.has(s.id) ? "checked" : ""} aria-label="Tick sensor ${esc(s.device_id)}">
+          <div class="min-w-0">
+            <div class="fw-semibold"><i class="bi bi-cpu me-1 text-eco"></i>${esc(s.device_id)}</div>
+            <div class="small text-muted text-truncate">Bin ${esc(s.bin_code)} · ${esc(s.bin_owner)} · ${wasteLabel(s.waste_type)}</div>
+            <div class="small mt-1 d-flex flex-wrap gap-1 align-items-center"><span class="text-muted">Status:</span>${chip(s.last_outcome)}
+              ${s.last_outcome ? `<span class="text-muted">sensor ${s.sensor_reading === "FULL" ? "FULL" : "NOT FULL"} · ${timeAgo(s.last_simulated_at)}</span>` : ""}</div>
+            <div class="small mt-1 d-flex flex-wrap gap-1 align-items-center"><span class="text-muted">Live platform:</span>${badge(s.connection_status)}
+              <span class="text-muted">bin ${parseFloat(s.live_fill_level_percent).toFixed(0)}%</span>${badge(s.live_bin_status)}</div>
+          </div>
+        </div>
+        <div class="col-12 col-md-5 text-md-end"><div class="sim-expect">Expected result</div><span data-expect="${s.id}">${chip(expected, false)}</span></div>
+        <div class="col-sm-7">
+          <label class="form-label small mb-1 text-muted" for="cond${s.id}">Actual bin condition</label>
+          <div class="input-group input-group-sm">
+            <select class="form-select form-select-sm" id="cond${s.id}" data-cond="${s.id}">${COND.map((o) => `<option value="${o.value}" ${o.value === cond ? "selected" : ""}>${o.label}</option>`).join("")}</select>
+            <input type="number" class="form-control form-control-sm" style="max-width:5.5rem" min="0" max="100" step="1" value="${+c.pct.toFixed(2)}" data-pct="${s.id}" aria-label="Actual fill percent of ${esc(s.bin_code)}">
+            <span class="input-group-text">%</span>
+          </div>
+        </div>
+        <div class="col-sm-5">
+          <div class="form-label small mb-1 text-muted" id="rl${s.id}">Virtual sensor reading</div>
+          <div class="btn-group btn-group-sm w-100 sim-reading" role="group" aria-labelledby="rl${s.id}">
+            <input type="radio" class="btn-check" name="rd${s.id}" id="rdN${s.id}" value="NOT_FULL" data-read="${s.id}" ${c.reading !== "FULL" ? "checked" : ""}>
+            <label class="btn btn-sim-notfull" for="rdN${s.id}">NOT FULL</label>
+            <input type="radio" class="btn-check" name="rd${s.id}" id="rdF${s.id}" value="FULL" data-read="${s.id}" ${c.reading === "FULL" ? "checked" : ""}>
+            <label class="btn btn-sim-full" for="rdF${s.id}">FULL</label>
+          </div>
+        </div>
+      </div></div>`;
+  }
+  function renderSensors() {
+    const zones = visibleZones();
+    let shown = 0, ticked = 0;
+    if (S.mode === "SELECT" && !zones.length) {
+      $("sensorList").innerHTML = '<div class="empty-state py-4"><i class="bi bi-ui-checks-grid"></i>Select one or more zones above to see their sensors.</div>';
+    } else {
+      $("sensorList").innerHTML = (S.running ? '<div class="alert alert-success small py-2"><i class="bi bi-lock me-1"></i>A live simulation is running. Stop it to edit.</div><fieldset disabled>' : "<fieldset>") + zones.map((z) => {
+        const list = z.sensors.filter(matches);
+        const eligible = list.filter((s) => s.eligible);
+        shown += eligible.length;
+        ticked += eligible.filter((s) => S.ticked.has(s.id)).length;
+        const allOn = eligible.length && eligible.every((s) => S.ticked.has(s.id));
+        const body = !z.sensors.length
+          ? '<div class="empty-state py-3"><i class="bi bi-cpu"></i>No sensors registered in this zone</div>'
+          : (list.length ? list.map(sensorRow).join("") : '<div class="small text-muted p-3">No sensor matches the search.</div>');
+        return `<div class="sim-zone-group"><div class="sim-zone-head">
+            <input class="form-check-input mt-0" type="checkbox" data-zone-tick="${z.id}" ${allOn ? "checked" : ""} ${eligible.length ? "" : "disabled"} aria-label="Tick all sensors of ${esc(z.name)}">
+            <span class="fw-semibold">${esc(z.name)}</span><span class="small text-muted">${esc(z.code)}</span>
+            <span class="ms-auto small text-muted">${z.virtual_sensors} virtual${z.physical_sensors ? ` · ${z.physical_sensors} physical` : ""}</span></div>${body}</div>`;
+      }).join("") + "</fieldset>" || '<div class="empty-state py-4"><i class="bi bi-geo-alt"></i>No zones</div>';
+    }
+    $("tickAll").checked = shown > 0 && ticked === shown;
+    $("sensorCount").textContent = `${ticked} of ${shown} ticked`;
+    $("tickHint").innerHTML = S.mode === "ALL"
+      ? '<i class="bi bi-info-circle me-1"></i>All virtual sensors run. Ticks choose where settings apply.'
+      : '<i class="bi bi-info-circle me-1"></i>Only ticked sensors run.';
+    renderSummary();
+  }
+  function updateRow(id) {
+    const row = document.querySelector(`[data-sensor="${id}"]`);
+    if (!row) return;
+    const c = S.cfg[id];
+    row.querySelector(`[data-cond="${id}"]`).value = condFor(c.pct);
+    row.querySelector(`[data-pct="${id}"]`).value = +c.pct.toFixed(2);
+    row.querySelector(`#rdF${id}`).checked = c.reading === "FULL";
+    row.querySelector(`#rdN${id}`).checked = c.reading !== "FULL";
+    row.querySelector(`[data-expect="${id}"]`).innerHTML = chip(classify(c.pct, c.reading), false);
+    renderSummary();
+  }
+  function runSet(scope) {
+    const eligible = Object.values(S.sensors).filter((s) => s.eligible);
+    if (scope === "ALL_ZONES") return eligible;
+    return eligible.filter((s) => S.selected.has(s.zone) && S.ticked.has(s.id));
+  }
+  function renderSummary() {
+    const scope = S.mode === "ALL" ? "ALL_ZONES" : "SELECTED_ZONES";
+    const set = runSet(scope);
+    const counts = {};
+    set.forEach((s) => { const o = classify(S.cfg[s.id].pct, S.cfg[s.id].reading); counts[o] = (counts[o] || 0) + 1; });
+    const zoneCount = new Set(set.map((s) => s.zone)).size;
+    $("runSummary").innerHTML = `<div class="mb-1"><strong>${S.mode === "ALL" ? "All zones" : "Selected zones"}</strong> · ${set.length} sensor(s) in ${zoneCount} zone(s)</div>
+      <div class="d-flex flex-wrap gap-1">${Object.keys(OUT).filter((o) => counts[o]).map((o) => `<span class="sim-outcome ${o}">${counts[o]} × ${esc(OUT[o].label)}</span>`).join("") || '<span class="text-muted">Nothing to simulate yet</span>'}</div>
+`;
+    $("btnSelected").disabled = !ENABLED || S.busy || S.running || S.mode !== "SELECT" || !runSet("SELECTED_ZONES").length;
+    $("btnAll").disabled = !ENABLED || S.busy || S.running;
+    $("btnStart").disabled = !ENABLED || S.busy || S.running;
+    $("btnReset").disabled = !ENABLED || S.busy || S.running;
+    document.querySelectorAll("#bApply, [data-scn], #applyPlatform, #cInterval, #cDuration, #cStep").forEach((el) => (el.disabled = S.running));
+  }
+
+  // ---------------------------------------------------------- configuration events
+  function setPct(id, pct) { S.cfg[id].pct = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0)); }
+  $("sensorList").addEventListener("change", (ev) => {
+    const t = ev.target;
+    if (t.dataset.tick) { const id = +t.dataset.tick; t.checked ? S.ticked.add(id) : S.ticked.delete(id); renderSensors(); return; }
+    if (t.dataset.zoneTick) {
+      const z = S.zones.find((x) => x.id === +t.dataset.zoneTick);
+      z.sensors.filter((s) => s.eligible && matches(s)).forEach((s) => (t.checked ? S.ticked.add(s.id) : S.ticked.delete(s.id)));
+      renderSensors(); return;
+    }
+    if (t.dataset.cond) {  // condition chosen: keep the percentage if it is already inside the band
+      const id = +t.dataset.cond, band = COND.find((c) => c.value === t.value);
+      if (condFor(S.cfg[id].pct) !== band.value) setPct(id, band.def);
+      updateRow(id); return;
+    }
+    if (t.dataset.pct) { setPct(+t.dataset.pct, parseFloat(t.value)); updateRow(+t.dataset.pct); return; }
+    if (t.dataset.read) { S.cfg[+t.dataset.read].reading = t.value; updateRow(+t.dataset.read); }  // never changes the actual level
+  });
+  $("tickAll").addEventListener("change", (ev) => {
+    visibleZones().forEach((z) => z.sensors.filter((s) => s.eligible && matches(s)).forEach((s) => (ev.target.checked ? S.ticked.add(s.id) : S.ticked.delete(s.id))));
+    renderSensors();
+  });
+  $("sSearch").addEventListener("input", renderSensors);
+  $("zoneGrid").addEventListener("change", (ev) => { if (ev.target.dataset.zone) toggleZone(+ev.target.dataset.zone, ev.target.checked); });
+  $("zAll").addEventListener("click", () => { S.zones.forEach((z) => { if (!S.selected.has(z.id)) toggleZone(z.id, true); }); });
+  $("zNone").addEventListener("click", () => { S.selected.clear(); renderZones(); renderSensors(); });
+  $("modeAll").addEventListener("click", () => setMode("ALL"));
+  $("modeSelect").addEventListener("click", () => setMode("SELECT"));
+
+  $("bCond").innerHTML = COND.map((c) => `<option value="${c.value}" ${c.value === "FULL" ? "selected" : ""}>${c.label}</option>`).join("");
+  $("bCond").addEventListener("change", () => { $("bPct").value = COND.find((c) => c.value === $("bCond").value).def; });
+  $("bPct").addEventListener("input", () => { const p = parseFloat($("bPct").value); if (Number.isFinite(p)) $("bCond").value = condFor(Math.max(0, Math.min(100, p))); });
+  function targets() {
+    const ids = visibleZones().flatMap((z) => z.sensors).filter((s) => s.eligible && S.ticked.has(s.id)).map((s) => s.id);
+    if (!ids.length) toast("Tick at least one sensor first.", "warning");
+    return ids;
+  }
+  $("bApply").addEventListener("click", () => {
+    const pct = parseFloat($("bPct").value);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) { toast("Fill % must be between 0 and 100.", "warning"); return; }
+    targets().forEach((id) => { setPct(id, pct); S.cfg[id].reading = $("bRead").value; updateRow(id); });
+  });
+  const PRESETS = { 1: [100, "FULL"], 2: [100, "NOT_FULL"], 3: [60, "FULL"], 4: [40, "NOT_FULL"] };
+  document.querySelectorAll("[data-scn]").forEach((b) => b.addEventListener("click", () => {
+    targets().forEach((id, i) => {
+      const [pct, reading] = b.dataset.scn === "mix" ? PRESETS[(i % 4) + 1] : PRESETS[b.dataset.scn];
+      setPct(id, pct); S.cfg[id].reading = reading; updateRow(id);
+    });
+  }));
+
+  // ---------------------------------------------------------- execution
+  function busy(on) { S.busy = on; renderSummary(); }
+  const scopeNow = () => (S.mode === "ALL" ? "ALL_ZONES" : "SELECTED_ZONES");
+  function runBody(scope) {
+    const set = runSet(scope);
+    if (!set.length) throw { detail: scope === "ALL_ZONES" ? "There are no virtual sensors in your zones." : "Select at least one zone and tick at least one of its sensors." };
+    const body = { scope, apply_to_platform: $("applyPlatform").checked,
+                   sensors: set.map((s) => ({ device: s.id, actual_fill_percent: S.cfg[s.id].pct.toFixed(2), sensor_reading: S.cfg[s.id].reading })) };
+    if (scope === "SELECTED_ZONES") body.zones = [...S.selected];
+    return body;
+  }
+  function afterRun(run) {
+    S.lastRunId = run.id;
+    run.results.forEach((r) => {
+      const s = S.sensors[r.device];
+      if (s) { s.last_outcome = r.outcome; s.last_simulated_at = r.created_at; s.sensor_reading = r.sensor_reading; s.actual_fill_percent = r.actual_fill_percent; }
+    });
+    showRun(run);
+    renderSensors();
+    S.hPage = 1;
+    loadHistory();
+    Eco.refreshBell && Eco.refreshBell();
+  }
+  async function execute(scope) {
+    const body = runBody(scope);
+    body.trigger = "MANUAL";
+    busy(true);
+    try {
+      const run = await api("/api/iot/simulation/run/", { method: "POST", body });
+      if (run.applied_to_platform) await loadOverview().catch(() => null);  // live device / bin state changed
+      afterRun(run);
+      return run;
+    } finally { busy(false); }
+  }
+  async function single(scope, btn) {
+    const html = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Simulating…';
+    try {
+      const run = await execute(scope);
+      toast(`${run.code}: ${run.sensors_simulated} sensor(s) simulated${run.applied_to_platform ? " and sent to the platform" : " (sandbox)"} · ${run.notifications_created} notification(s) sent${run.notifications_suppressed ? ` · ${run.notifications_suppressed} duplicate(s) suppressed` : ""}.`,
+        run.full_bin_alerts || run.missed_detections ? "danger" : run.false_positives ? "warning" : "success");
+      $("resultsCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) { toast(e.data ? errorText(e.data) : (e.detail || "Simulation failed"), "danger"); }
+    finally { btn.innerHTML = html; renderSummary(); }
+  }
+  $("btnAll").addEventListener("click", (ev) => single("ALL_ZONES", ev.currentTarget));
+  $("btnSelected").addEventListener("click", (ev) => single("SELECTED_ZONES", ev.currentTarget));
+
+  // ---------------------------------------------------------- continuous simulation (runs on the server)
+  function setStatus(html) { $("runStatus").innerHTML = html; }
+  const hhmm = (v) => new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  async function applySession(x) {
+    const running = !!x && x.status === "RUNNING";
+    const was = S.running;
+    S.running = running;
+    S.session = x;
+    $("btnStop").disabled = !running;
+    ["modeAll", "modeSelect"].forEach((id) => ($(id).disabled = running));
+    if (running) {
+      const next = x.next_cycle_at ? Math.max(0, Math.round((new Date(x.next_cycle_at) - Date.now()) / 1000)) : null;
+      setStatus(`<span class="dot dot-green pulse me-1"></span><strong>Running</strong> · cycle ${x.cycles} · ${x.sensors} sensor(s) every ${x.interval_seconds} s
+        ${next !== null ? `· next in ${next} s` : ""}<br>${x.ends_at ? `Ends at ${hhmm(x.ends_at)}` : "Until stopped"} · ${x.apply_to_platform ? "live platform" : "sandbox"}${x.started_by_name ? ` · by ${esc(x.started_by_name)}` : ""}`);
+    } else if (x && (was || S.sessionShown !== x.id)) {
+      const dot = x.status === "FAILED" ? "dot-red" : "dot-gray";
+      setStatus(`<span class="dot ${dot} me-1"></span>${esc(x.status_label)} after ${x.cycles} cycle(s)${x.stopped_at ? ` at ${hhmm(x.stopped_at)}` : ""}${x.error ? `<div class="text-danger">${esc(x.error)}</div>` : ""}`);
+    }
+    if (x) S.sessionShown = x.id;
+    if (x && x.last_run && x.last_run.id !== S.lastRunId && (running || was)) {
+      try {
+        const run = await api(`/api/iot/simulation/runs/${x.last_run.id}/`);
+        await loadOverview(true);  // the server raised the levels: take its values
+        afterRun(run);
+      } catch (e) { /* next poll retries */ }
+    }
+    renderSensors();
+    clearTimeout(S.timer);
+    if (running) S.timer = setTimeout(pollSession, 3000);
+  }
+  async function pollSession() {
+    try { await applySession((await api("/api/iot/simulation/session/")).session); }
+    catch (e) { clearTimeout(S.timer); if (S.running) S.timer = setTimeout(pollSession, 5000); }
+  }
+  async function start() {
+    let body;
+    try { body = runBody(scopeNow()); } catch (e) { toast(e.detail, "warning"); return; }
+    Object.assign(body, { interval_seconds: parseInt($("cInterval").value, 10), duration_minutes: parseInt($("cDuration").value, 10), fill_step: $("cStep").value });
+    const btn = $("btnStart"), html = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Starting…';
+    busy(true);
+    try {
+      const r = await api("/api/iot/simulation/session/start/", { method: "POST", body });
+      if (r.run.applied_to_platform) await loadOverview().catch(() => null);
+      afterRun(r.run);
+      await applySession(r.session);
+      toast(`Continuous simulation started: ${r.session.sensors} sensor(s) every ${r.session.interval_seconds} s${r.session.ends_at ? ` until ${hhmm(r.session.ends_at)}` : ""}.`, "success");
+    } catch (e) { toast(e.data ? errorText(e.data) : (e.detail || "Could not start the simulation"), "danger"); }
+    finally { btn.innerHTML = html; busy(false); }
+  }
+  async function stop() {
+    try { await applySession((await api("/api/iot/simulation/session/stop/", { method: "POST" })).session); toast("Continuous simulation stopped.", "success"); }
+    catch (e) { toast(e.data ? errorText(e.data) : (e.detail || "Could not stop the simulation"), "danger"); pollSession(); }
+  }
+  $("btnStart").addEventListener("click", start);
+  $("btnStop").addEventListener("click", stop);
+  function applyHelp() {
+    $("applyHelp").innerHTML = $("applyPlatform").checked
+      ? "Bins, map, charts and collection requests follow what the sensor reports."
+      : "Sandbox: live data is not changed.";
+  }
+  $("applyPlatform").addEventListener("change", applyHelp);
+  applyHelp();
+  $("btnReset").addEventListener("click", async () => {
+    const zones = S.mode === "SELECT" ? [...S.selected] : [];
+    const where = zones.length ? `${zones.length} selected zone(s)` : "all your zones";
+    if (!(await confirmDialog(`Reset the virtual sensors of ${where}? They go back to untested, 0% and NOT FULL, and the next run notifies again. Simulation history is kept.`, { title: "Reset simulation", okText: "Reset", danger: true }))) return;
+    try {
+      const r = await api("/api/iot/simulation/reset/", { method: "POST", body: { zones } });
+      Object.values(S.sensors).forEach((s) => { if (s.eligible && (!zones.length || zones.includes(s.zone))) S.cfg[s.id] = { pct: 0, reading: "NOT_FULL" }; });
+      await loadOverview();
+      $("resultsEmpty").classList.remove("d-none"); $("resultsBody").classList.add("d-none"); $("resultsMeta").textContent = "";
+      setStatus('<span class="dot dot-gray me-1"></span>Idle');
+      toast(`${r.reset} sensor state(s) reset.`, "success");
+    } catch (e) { toast(e.detail || "Reset failed", "danger"); }
+  });
+
+  // ---------------------------------------------------------- results
+  const charts = {};
+  function draw(id, cfg) {
+    if (!window.Chart) return;
+    if (charts[id]) charts[id].destroy();
+    cfg.options = Object.assign({ maintainAspectRatio: false, animation: { duration: 300 }, plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } } } }, cfg.options || {});
+    charts[id] = new Chart($(id), cfg);
+  }
+  function showRun(run) {
+    S.run = run;
+    $("resultsEmpty").classList.add("d-none");
+    $("resultsBody").classList.remove("d-none");
+    $("resultsMeta").innerHTML = `${esc(run.code)} · ${run.scope === "ALL_ZONES" ? "All zones" : "Selected zones"}${run.trigger === "CONTINUOUS" ? " · continuous" : ""}${run.applied_to_platform ? " · sent to live platform" : " · sandbox"} · ${fmtDate(run.created_at)}${run.started_by_name ? ` · by ${esc(run.started_by_name)}` : ""}`;
+    const byOutcome = (o) => run.results.filter((r) => r.outcome === o);
+    const list = (rows) => rows.slice(0, 6).map((r) => `${esc(r.device_code)} (${esc(r.bin_code)}, ${esc(r.zone_name)})`).join(", ") + (rows.length > 6 ? ` and ${rows.length - 6} more` : "");
+    const alerts = [];
+    const full = byOutcome("FULL_BIN_DETECTED"), missed = byOutcome("MISSED_DETECTION"), fp = byOutcome("FALSE_POSITIVE");
+    if (full.length) alerts.push(`<div class="alert alert-danger d-flex gap-2 py-2 small"><i class="bi bi-bell-fill fs-5"></i><div><strong>Full bin detected: ${full.length} bin(s).</strong> ${list(full)}.
+      Alerts go to administrators, zone managers and the zone's collectors (${run.notifications_created} new notification(s) in this run).</div></div>`);
+    if (missed.length) alerts.push(`<div class="alert alert-danger d-flex gap-2 py-2 small" style="border-left:5px solid #7F1D1D"><i class="bi bi-eye-slash-fill fs-5"></i><div><strong>Sensor detection error: ${missed.length} full bin(s) not detected.</strong>
+      The bins are full but their sensors report NOT FULL. No full-bin notification was sent. Investigate: ${list(missed)}.</div></div>`);
+    if (fp.length) alerts.push(`<div class="alert alert-warning d-flex gap-2 py-2 small"><i class="bi bi-exclamation-triangle-fill fs-5"></i><div><strong>Sensor false positive: ${fp.length} sensor(s)</strong> report FULL for bins that are not full: ${list(fp)}.</div></div>`);
+    if (!alerts.length) alerts.push('<div class="alert alert-success d-flex gap-2 py-2 small"><i class="bi bi-check-circle-fill fs-5"></i><div><strong>All sensors operating normally.</strong> No bin is full and every sensor agrees.</div></div>');
+    if (run.notifications_suppressed) alerts.push(`<div class="small text-muted mb-2"><i class="bi bi-bell-slash me-1"></i>${run.notifications_suppressed} alert(s) were not sent again because the condition has not changed since the last run.</div>`);
+    $("resultsAlerts").innerHTML = alerts.join("");
+    const kpis = [
+      ["Zones simulated", run.zones_simulated, "geo-alt", "dark"], ["Sensors simulated", run.sensors_simulated, "cpu", "blue"],
+      ["Correct detections", run.correct_detections, "check2-circle", "green"], ["Full-bin notifications", run.full_bin_alerts, "bell-fill", "red"],
+      ["Missed detections", run.missed_detections, "eye-slash-fill", "red"], ["False positives", run.false_positives, "exclamation-triangle-fill", "orange"],
+      ["Operating normally", run.normal_operations, "shield-check", "green"],
+      ["Notifications sent", run.notifications_created, "envelope", "gray", run.notifications_suppressed ? `${run.notifications_suppressed} duplicate(s) suppressed` : ""],
+    ];
+    $("resultsKpis").innerHTML = kpis.map(([l, v, i, t, sub]) => `<div class="col-6 col-md-4 col-xl-3"><div class="eco-card kpi tone-${t}"><div class="kpi-icon"><i class="bi bi-${i}"></i></div>
+      <div><div class="kpi-value">${v}</div><div class="kpi-label">${l}</div>${sub ? `<div class="kpi-label">${sub}</div>` : ""}</div></div></div>`).join("");
+    const keys = Object.keys(OUT);
+    draw("cOutcomes", { type: "doughnut", data: { labels: keys.map((k) => OUT[k].label), datasets: [{ data: keys.map((k) => byOutcome(k).length), backgroundColor: keys.map((k) => OUT[k].color), borderWidth: 2 }] }, options: { cutout: "62%" } });
+    const zones = run.zone_breakdown.filter((z) => z.sensors);
+    draw("cZones", { type: "bar", data: { labels: zones.map((z) => z.zone_name), datasets: keys.map((k) => ({ label: OUT[k].label, data: zones.map((z) => z[k] || 0), backgroundColor: OUT[k].color })) },
+      options: { indexAxis: "y", scales: { x: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }, y: { stacked: true } } } });
+    const empty = run.zone_breakdown.filter((z) => !z.sensors);
+    S.filter = "";
+    const chips = [["", `All (${run.results.length})`], ...keys.filter((k) => byOutcome(k).length).map((k) => [k, `${OUT[k].label} (${byOutcome(k).length})`])];
+    $("resultFilter").innerHTML = chips.map(([k, l], i) => `<button type="button" class="btn btn-sm ${i ? "btn-outline-secondary" : "btn-secondary"}" data-rf="${k}">${esc(l)}</button>`).join("") +
+      (empty.length ? `<span class="small text-muted ms-auto"><i class="bi bi-info-circle me-1"></i>No virtual sensors in: ${empty.map((z) => esc(z.zone_name)).join(", ")}</span>` : "");
+    renderResultRows();
+  }
+  function renderResultRows() {
+    const rows = S.run.results.filter((r) => !S.filter || r.outcome === S.filter);
+    $("resultsRows").innerHTML = rows.map((r) => `<tr>
+      <td>${esc(r.zone_name)}</td>
+      <td><a href="/bins/${r.bin}/">${esc(r.bin_code)}</a><div class="small text-muted">${esc(r.bin_owner)}</div></td>
+      <td class="fw-semibold text-nowrap">${esc(r.device_code)}</td>
+      <td style="min-width:140px">${fillBar(r.actual_fill_percent)}<div class="small text-muted">${esc(r.actual_condition_label)}</div></td>
+      <td>${readingBadge(r.sensor_reading)}</td>
+      <td>${chip(r.outcome)}<div class="small text-muted" style="max-width:280px">${esc(r.message)}</div></td>
+      <td>${notifCell(r)}</td><td>${platformCell(r)}</td></tr>`).join("") || '<tr><td colspan="8"><div class="empty-state py-3">No rows</div></td></tr>';
+  }
+  $("resultFilter").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-rf]");
+    if (!b) return;
+    S.filter = b.dataset.rf;
+    $("resultFilter").querySelectorAll("[data-rf]").forEach((x) => x.className = `btn btn-sm ${x === b ? "btn-secondary" : "btn-outline-secondary"}`);
+    renderResultRows();
+  });
+
+  // ---------------------------------------------------------- history
+  function fillHistoryFilters() {
+    const zone = $("hZone").value, sensor = $("hSensor").value;
+    $("hZone").innerHTML = '<option value="">All zones</option>' + S.zones.map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join("");
+    $("hZone").value = zone;
+    const list = Object.values(S.sensors).filter((s) => s.eligible && (!$("hZone").value || String(s.zone) === $("hZone").value));
+    $("hSensor").innerHTML = '<option value="">All sensors</option>' + list.map((s) => `<option value="${s.id}">${esc(s.device_id)} · ${esc(s.bin_code)}</option>`).join("");
+    if (list.some((s) => String(s.id) === sensor)) $("hSensor").value = sensor;
+  }
+  async function loadHistory() {
+    const params = { page: S.hPage, page_size: 15, date_from: $("hFromDate").value, date_to: $("hToDate").value, zone: $("hZone").value,
+                     device: $("hSensor").value, outcome: $("hOutcome").value, notification_status: $("hNotif").value, scope: $("hScope").value };
+    try {
+      const d = await api("/api/iot/simulation/results/", { params });
+      $("historyRows").innerHTML = d.results.map((r) => `<tr>
+        <td class="fw-semibold small">${esc(r.run_code)}${r.trigger === "CONTINUOUS" ? '<div class="text-muted fw-normal">continuous</div>' : ""}</td>
+        <td class="small">${fmtDate(r.created_at)}</td>
+        <td class="small">${r.scope === "ALL_ZONES" ? "All zones" : "Selected zones"}</td>
+        <td class="small">${esc(r.zone_name)}</td><td class="small">${esc(r.bin_code)}</td><td class="small fw-semibold">${esc(r.device_code)}</td>
+        <td>${parseFloat(r.actual_fill_percent).toFixed(0)}%</td><td class="small">${esc(r.actual_condition_label)}</td>
+        <td>${readingBadge(r.sensor_reading)}</td><td>${chip(r.outcome)}</td><td>${notifCell(r)}</td></tr>`).join("")
+        || '<tr><td colspan="11"><div class="empty-state py-3"><i class="bi bi-clock-history"></i>No simulation history matches the filters</div></td></tr>';
+      const from = d.count ? (S.hPage - 1) * 15 + 1 : 0;
+      $("hInfo").textContent = `${from}–${from ? from + d.results.length - 1 : 0} of ${d.count}`;
+      $("hPrev").disabled = !d.previous;
+      $("hNext").disabled = !d.next;
+    } catch (e) { toast(e.detail || "Could not load the simulation history", "danger"); }
+  }
+  ["hFromDate", "hToDate", "hSensor", "hOutcome", "hNotif", "hScope"].forEach((id) => $(id).addEventListener("change", () => { S.hPage = 1; loadHistory(); }));
+  $("hZone").addEventListener("change", () => { fillHistoryFilters(); S.hPage = 1; loadHistory(); });
+  $("hClear").addEventListener("click", () => { ["hFromDate", "hToDate", "hZone", "hSensor", "hOutcome", "hNotif", "hScope"].forEach((id) => ($(id).value = "")); fillHistoryFilters(); S.hPage = 1; loadHistory(); });
+  $("hRefresh").addEventListener("click", loadHistory);
+  $("hPrev").addEventListener("click", () => { S.hPage -= 1; loadHistory(); });
+  $("hNext").addEventListener("click", () => { S.hPage += 1; loadHistory(); });
+
+  // ---------------------------------------------------------- init
+  async function init() {
+    try { await loadOverview(); } catch (e) { $("sensorList").innerHTML = `<div class="alert alert-danger small">${esc(e.detail || "Could not load the sensors")}</div>`; }
+    loadHistory();
+    try { await applySession((await api("/api/iot/simulation/session/")).session); } catch (e) { /* no session */ }
+    try {  // show the latest run again after a page reload
+      const runs = await api("/api/iot/simulation/runs/", { params: { page_size: 1 } });
+      if (runs.results.length && runs.results[0].id !== S.lastRunId) {
+        const run = await api(`/api/iot/simulation/runs/${runs.results[0].id}/`);
+        S.lastRunId = run.id;
+        showRun(run);
+      }
+    } catch (e) { /* results stay empty */ }
+  }
+  window.addEventListener("beforeunload", () => clearTimeout(S.timer));
+  init();
+})();
+</script>
+<script>
+/* Live simulation: virtual sensors rise 0 % -> 10 % -> ... -> 100 % (a working sensor: FULL at 100 %).
+   A full bin raises a collection request; when the collector confirms, the sensor restarts at 0 %.
+   Runs on the server (apps/iot/scenarios.py), this page follows it. */
+(function () {
+  const { api, esc, badge, kg, fmtDate, timeAgo, toast, errorText } = Eco;
+  const $ = (id) => document.getElementById(id);
+  const ENABLED = {{ enabled|yesno:"true,false" }};
+  const L = { zones: [], sensors: [], picked: new Set(), session: null, bin: null, timer: null, prev: {}, keys: "", busy: false };
+  const SOURCE = { MQTT: "MQTT", HTTP: "HTTP", MANUAL: "Simulator" };
+
+  const mode = () => document.querySelector("input[name=lvMode]:checked").value;
+  const running = () => !!L.session && L.session.status === "RUNNING";
+  const platformOn = () => (running() ? L.session.apply_to_platform : $("lvPlatform").checked);
+  const level = (s) => Math.max(0, Math.min(100, parseFloat(!s.eligible || platformOn() ? s.live_fill_level_percent : s.actual_fill_percent) || 0));
+  const tone = (p) => (p >= 95 ? "red" : p >= 80 ? "orange" : p >= 50 ? "lime" : "green");
+  const pct = (p) => `${Number.isInteger(p) ? p : p.toFixed(1)}%`;
+  const hhmm = (v) => new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  function visible() {
+    const q = $("lvSearch").value.trim().toLowerCase();
+    return L.sensors.filter((s) => (mode() === "ALL" || L.picked.has(s.zone)) &&
+      (!q || [s.device_id, s.bin_code, s.bin_owner, s.zone_name].some((v) => String(v || "").toLowerCase().includes(q))));
+  }
+
+  // ---------------------------------------------------------- data
+  async function load() {
+    const d = await api("/api/iot/simulation/sensors/");
+    L.zones = d.zones;
+    L.sensors = d.zones.flatMap((z) => z.sensors.map((x) => ({ ...x, zone_name: z.name })));
+    $("lvAllCount").textContent = L.sensors.filter((x) => x.eligible).length;
+    renderZones();
+    renderKpis();
+    renderRows();
+    if (L.bin) loadBin();
+    $("lvUpdated").textContent = "Updated " + new Date().toLocaleTimeString();
+  }
+
+  // ---------------------------------------------------------- zones (Select zones mode)
+  function renderZones() {
+    $("lvZones").classList.toggle("d-none", mode() !== "SELECT");
+    $("lvZones").innerHTML = L.zones.map((z) => `<button type="button" class="lv-zone ${L.picked.has(z.id) ? "on" : ""}" data-z="${z.id}"
+        aria-pressed="${L.picked.has(z.id)}" ${running() ? "disabled" : ""}>${esc(z.name)} <span>${z.virtual_sensors}</span></button>`).join("")
+      || '<span class="small text-muted">No zones in your scope</span>';
+  }
+  $("lvZones").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-z]");
+    if (!b) return;
+    const id = +b.dataset.z;
+    L.picked.has(id) ? L.picked.delete(id) : L.picked.add(id);
+    renderZones(); renderKpis(); renderRows(); controls();
+  });
+  document.querySelectorAll("input[name=lvMode]").forEach((r) => r.addEventListener("change", () => { renderZones(); renderKpis(); renderRows(); controls(); }));
+  $("lvSearch").addEventListener("input", renderRows);
+  $("lvPlatform").addEventListener("change", renderRows);
+  $("lvInterval").addEventListener("change", () => { $("lvEvery").textContent = $("lvInterval").selectedOptions[0].text.replace(" seconds", " s"); });
+
+  // ---------------------------------------------------------- KPIs
+  function renderKpis() {
+    const list = L.sensors.filter((s) => mode() === "ALL" || L.picked.has(s.zone));
+    const virtual = list.filter((s) => s.eligible);
+    const avg = virtual.length ? virtual.reduce((n, s) => n + level(s), 0) / virtual.length : 0;
+    const kpi = (label, value, icon, t, sub = "") => `<div class="col-6 col-md-4 col-xl"><div class="eco-card kpi tone-${t}"><div class="kpi-icon"><i class="bi bi-${icon}"></i></div>
+      <div><div class="kpi-value">${value}</div><div class="kpi-label">${label}${sub ? ` · ${sub}` : ""}</div></div></div></div>`;
+    $("lvKpis").innerHTML = [
+      kpi("Virtual sensors", virtual.length, "cpu", "blue", `${list.length - virtual.length} physical`),
+      kpi("Online", list.filter((s) => s.connection_status === "ONLINE").length, "wifi", "green"),
+      kpi("Average fill", pct(Math.round(avg)), "speedometer2", "dark"),
+      kpi("Full bins", list.filter((s) => level(s) >= 95).length, "exclamation-octagon", "red"),
+      kpi("Waiting for collection", list.filter((s) => s.open_request).length, "truck", "orange"),
+    ].join("");
+  }
+
+  // ---------------------------------------------------------- sensor table (updated in place so the bars animate)
+  function cells(s) {
+    const p = level(s);
+    const req = s.open_request;
+    const reqCell = req ? `<div class="small text-nowrap mt-1"><i class="bi bi-truck me-1 text-muted"></i>${req.kind === "collection"
+      ? `<a href="/requests/${req.id}/">${esc(req.code)}</a>` : esc(req.code)} · ${esc(req.status.replace(/_/g, " ").toLowerCase())}</div>` : "";
+    return {
+      sensor: `<div class="fw-semibold text-nowrap"><i class="bi bi-cpu me-1 text-eco"></i>${esc(s.device_id)}</div>
+        <div class="d-flex gap-1 align-items-center mt-1">${s.eligible ? '<span class="lv-tag virtual">Virtual</span>' : '<span class="lv-tag physical">Physical · 1 h</span>'}${badge(s.connection_status)}</div>`,
+      bin: `<a href="/bins/${s.bin}/" class="fw-semibold">${esc(s.bin_code)}</a> <span class="lv-waste ${s.waste_type === "PERISHABLE" ? "p" : "np"}" title="${s.waste_type === "PERISHABLE" ? "Perishable" : "Non-perishable"}">${s.waste_type === "PERISHABLE" ? "P" : "NP"}</span>
+        <div class="small text-muted text-truncate" style="max-width:220px">${esc(s.bin_owner)} · ${esc(s.zone_name)}</div>`,
+      weight: `${kg(s.live_weight_kg)}`,
+      status: badge(s.live_bin_status) + reqCell,
+      updated: `<span class="small text-muted text-nowrap">${s.last_reading_at ? timeAgo(s.last_reading_at) : "never"}</span>`,
+      p,
+    };
+  }
+  const fillHtml = (p) => `<div class="lv-fill"><div class="lv-bar"><span class="t-${tone(p)}" style="width:${p}%"></span></div><span class="lv-pct">${pct(p)}</span></div>`;
+  function renderRows() {
+    const list = visible();
+    const tbody = $("lvRows");
+    if (!list.length) {
+      L.keys = "";
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state py-4"><i class="bi bi-cpu"></i>${mode() === "SELECT" && !L.picked.size ? "Select one or more zones" : "No sensors"}</div></td></tr>`;
+      return;
+    }
+    const keys = list.map((s) => s.id).join(",");
+    if (keys !== L.keys) {  // different set: rebuild
+      L.keys = keys;
+      tbody.innerHTML = list.map((s) => {
+        const c = cells(s);
+        return `<tr data-dev="${s.id}" data-bin="${s.bin}" class="${L.bin === s.bin ? "lv-sel" : ""}"><td data-c="sensor">${c.sensor}</td><td data-c="bin">${c.bin}</td>
+          <td data-c="fill">${fillHtml(c.p)}<div class="small text-muted" data-c="weight">${c.weight}</div></td><td data-c="status">${c.status}</td><td data-c="updated">${c.updated}</td></tr>`;
+      }).join("");
+      list.forEach((s) => { L.prev[s.id] = level(s); });
+      return;
+    }
+    list.forEach((s) => {
+      const tr = tbody.querySelector(`tr[data-dev="${s.id}"]`);
+      if (!tr) return;
+      const c = cells(s);
+      ["sensor", "bin", "weight", "status", "updated"].forEach((k) => {
+        const td = tr.querySelector(`[data-c="${k}"]`);
+        if (td.innerHTML !== c[k]) td.innerHTML = c[k];
+      });
+      const bar = tr.querySelector(".lv-bar span"), label = tr.querySelector(".lv-pct");
+      bar.style.width = `${c.p}%`;
+      bar.className = `t-${tone(c.p)}`;
+      label.textContent = pct(c.p);
+      const before = L.prev[s.id];
+      if (before !== undefined && before !== c.p) {
+        label.classList.remove("lv-up", "lv-down");
+        void label.offsetWidth;  // restart the highlight animation
+        label.classList.add(c.p > before ? "lv-up" : "lv-down");
+      }
+      L.prev[s.id] = c.p;
+      tr.classList.toggle("lv-sel", L.bin === s.bin);
+    });
+  }
+  $("lvRows").addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    const tr = e.target.closest("tr[data-bin]");
+    if (!tr) return;
+    L.bin = +tr.dataset.bin;
+    $("lvRows").querySelectorAll("tr").forEach((r) => r.classList.toggle("lv-sel", r === tr));
+    loadBin();
+  });
+
+  // ---------------------------------------------------------- latest readings of the selected bin
+  async function loadBin() {
+    const id = L.bin;
+    try {
+      const [b, rs] = await Promise.all([api(`/api/bins/${id}/`), api("/api/iot/readings/", { params: { bin: id, page_size: 10 } })]);
+      if (id !== L.bin) return;
+      const p = Math.round(parseFloat(b.fill_level_percent));
+      $("lvBinLink").href = `/bins/${b.id}/`;
+      $("lvBinLink").classList.remove("d-none");
+      $("lvBin").innerHTML = `<div class="p-3 border-bottom">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <div><div class="fw-bold">${esc(b.code)}</div><div class="small text-muted">${esc(b.category === "MAIN" ? b.collection_point_name || "Main bin" : b.household_name || "")} · ${esc(b.zone_name)}</div></div>
+            ${badge(b.status)}</div>
+          <div class="d-flex align-items-end gap-3 mt-3">
+            <div class="lv-big">${p}<small>%</small></div>
+            <div class="flex-fill pb-2">${fillHtml(p).replace('<span class="lv-pct">' + pct(p) + "</span>", "")}
+              <div class="small text-muted mt-1">${kg(b.current_weight_kg)} of ${kg(b.max_weight_kg)} · last collected ${b.last_collected_at ? timeAgo(b.last_collected_at) : "never"}</div></div>
+          </div>
+          ${b.open_request ? `<div class="small mt-2"><i class="bi bi-truck me-1"></i>${esc(b.open_request.code)} ${badge(b.open_request.status)}</div>` : ""}
+        </div>
+        <div class="table-responsive"><table class="table eco-table mb-0"><thead><tr><th>Time</th><th>Fill</th><th>Weight</th><th>Result</th></tr></thead><tbody>
+        ${rs.results.map((r) => `<tr><td class="small text-nowrap" title="${esc(new Date(r.recorded_at).toLocaleString())} · ${esc(SOURCE[r.source] || r.source)}">${new Date(r.recorded_at).toLocaleTimeString()}</td>
+            <td class="fw-semibold">${r.fill_level_percent !== null ? Math.round(parseFloat(r.fill_level_percent)) + "%" : "—"}</td>
+            <td class="small text-nowrap">${kg(r.weight_kg)}</td><td>${badge(r.disposition)}</td></tr>`).join("")
+          || '<tr><td colspan="4"><div class="empty-state py-3">No readings yet</div></td></tr>'}</tbody></table></div>`;
+    } catch (e) { $("lvBin").innerHTML = `<div class="alert alert-danger m-3 small">${esc(e.detail || "Could not load the bin")}</div>`; }
+  }
+
+  // ---------------------------------------------------------- session (runs on the server)
+  function controls() {
+    const on = running();
+    const noZone = mode() === "SELECT" && !L.picked.size;
+    $("lvStart").disabled = !ENABLED || on || L.busy || noZone;
+    $("lvOnce").disabled = !ENABLED || on || L.busy || noZone;
+    $("lvStop").disabled = !on;
+    ["lvInterval", "lvStep", "lvDuration", "lvEmpty", "lvPlatform", "lvModeAll", "lvModeSel"].forEach((id) => ($(id).disabled = on));
+  }
+  function applySession(x) {
+    L.session = x;
+    if (running()) {
+      const next = x.next_cycle_at ? Math.max(0, Math.round((new Date(x.next_cycle_at) - Date.now()) / 1000)) : null;
+      $("lvStatus").innerHTML = `<span class="dot dot-green pulse me-1"></span><strong>Running</strong> · reading ${x.cycles} · every ${x.interval_seconds} s
+        ${next !== null ? `· next in ${next} s` : ""} · ${x.ends_at ? `until ${hhmm(x.ends_at)}` : "until stopped"}`;
+      $("lvEvery").textContent = `${x.interval_seconds} s`;
+    } else if (x) {
+      $("lvStatus").innerHTML = `<span class="dot ${x.status === "FAILED" ? "dot-red" : "dot-gray"} me-1"></span>${esc(x.status_label)} · ${x.cycles} reading(s)${x.error ? ` · <span class="text-danger">${esc(x.error)}</span>` : ""}`;
+    }
+    controls();
+    renderZones();
+  }
+  async function tick() {
+    clearTimeout(L.timer);
+    if (!document.hidden) {
+      try { applySession((await api("/api/iot/simulation/session/")).session); } catch (e) { /* keep last state */ }
+      try { await load(); } catch (e) { /* retried */ }
+    }
+    // half the reading interval while running, so every step (0, 10, 20 ... %) is shown
+    L.timer = setTimeout(tick, running() ? Math.max(1500, L.session.interval_seconds * 500) : 15000);
+  }
+  function body() {
+    const b = { scope: mode() === "ALL" ? "ALL_ZONES" : "SELECTED_ZONES", sensors: [], apply_to_platform: $("lvPlatform").checked, follow_level: true };
+    if (b.scope === "SELECTED_ZONES") b.zones = [...L.picked];
+    return b;
+  }
+  $("lvStart").addEventListener("click", async () => {
+    const b = Object.assign(body(), { interval_seconds: +$("lvInterval").value, duration_minutes: +$("lvDuration").value,
+                                      fill_step: $("lvStep").value, start_from_empty: $("lvEmpty").checked });
+    L.busy = true; controls();
+    try {
+      const r = await api("/api/iot/simulation/session/start/", { method: "POST", body: b });
+      L.prev = {};
+      applySession(r.session);
+      toast(`Simulation started: ${r.session.sensors} sensor(s), +${parseFloat(r.session.fill_step)} % every ${r.session.interval_seconds} s.`, "success");
+      await load();
+    } catch (e) { toast(e.data ? errorText(e.data) : (e.detail || "Could not start"), "danger"); }
+    finally { L.busy = false; controls(); tick(); }
+  });
+  $("lvStop").addEventListener("click", async () => {
+    try { applySession((await api("/api/iot/simulation/session/stop/", { method: "POST" })).session); toast("Simulation stopped.", "success"); }
+    catch (e) { toast(e.data ? errorText(e.data) : (e.detail || "Could not stop"), "danger"); }
+    tick();
+  });
+  $("lvOnce").addEventListener("click", async () => {
+    L.busy = true; controls();
+    try {
+      const run = await api("/api/iot/simulation/run/", { method: "POST", body: Object.assign(body(), { step: $("lvStep").value }) });
+      toast(`${run.sensors_simulated} sensor(s) +${$("lvStep").value} %.`, "success");
+      await load();
+    } catch (e) { toast(e.data ? errorText(e.data) : (e.detail || "Simulation failed"), "danger"); }
+    finally { L.busy = false; controls(); }
+  });
+
+  const pre = "{{ preselect|escapejs }}";
+  if (pre) L.bin = +pre;
+  controls();
+  tick();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+  window.addEventListener("beforeunload", () => clearTimeout(L.timer));
+})();
+</script>
+<script>if ("{{ preselect|escapejs }}") bootstrap.Tab.getOrCreateInstance(document.getElementById("tabLive")).show();</script>
+{% endblock %}

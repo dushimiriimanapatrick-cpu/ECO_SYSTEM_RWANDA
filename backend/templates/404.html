@@ -1,0 +1,4 @@
+{% extends "base.html" %}
+{% block heading %}Not found{% endblock %}
+{% block content %}<div class="eco-card empty-state"><i class="bi bi-signpost-split"></i><h2 class="h5">Page not found</h2>
+<p>The page does not exist or you are not allowed to see it.</p><a class="btn btn-primary" href="{% url 'dashboard:home' %}">Back to dashboard</a></div>{% endblock %}

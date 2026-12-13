@@ -1,0 +1,181 @@
+{% extends "base.html" %}{% load humanize %}
+{% block heading %}{% if view == "zone" %}Zone manager dashboard{% elif view == "staff" %}Operations monitoring{% else %}Administrator dashboard{% endif %}{% endblock %}
+{% block topbar_extra %}<span class="small text-muted d-none d-md-inline" id="lastUpdate"></span>{% endblock %}
+{% block content %}
+{% if pending_registrations %}
+  <div class="alert alert-warning d-flex flex-wrap gap-2 align-items-center">
+    <i class="bi bi-person-plus fs-5"></i>
+    <div class="flex-grow-1"><strong>{{ pending_registrations }} household registration{{ pending_registrations|pluralize }} waiting for approval.</strong>
+      Approving creates the household and its bins; collection is then automatic.</div>
+    <a class="btn btn-sm btn-warning" href="{% url 'dashboard:resource' 'household-registrations' %}?status=PENDING">Review</a>
+  </div>
+{% endif %}
+{% if collectors_without_zone %}
+  <div class="alert alert-warning d-flex flex-wrap gap-2 align-items-center">
+    <i class="bi bi-geo-alt fs-5"></i>
+    <div class="flex-grow-1"><strong>{{ collectors_without_zone|length }} waste collector{{ collectors_without_zone|length|pluralize }} without a zone:</strong>
+      {% for c in collectors_without_zone %}{{ c.display_name }} ({{ c.username }}){% if not forloop.last %}, {% endif %}{% endfor %}.
+      They cannot receive bins or collection requests until they are given a working zone.</div>
+    <a class="btn btn-sm btn-warning" href="{% url 'dashboard:resource' 'zone-assignments' %}">Zone assignment</a>
+  </div>
+{% endif %}
+{% if view == "zone" %}
+  <div class="mb-3 small text-muted"><i class="bi bi-geo-alt me-1"></i>Your zones:
+    {% for z in zones %}<span class="badge text-bg-light border">{{ z.name }} · {{ z.code }}</span>{% empty %}<span class="text-danger">no zone assigned yet</span>{% endfor %}
+  </div>
+{% endif %}
+
+<div class="row g-3 mb-3" id="kpis">
+  {% if view != "zone" %}
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-green"><div class="kpi-icon"><i class="bi bi-house-door"></i></div><div><div class="kpi-value" data-kpi="households">{{ kpis.households|intcomma }}</div><div class="kpi-label">Households</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-dark"><div class="kpi-icon"><i class="bi bi-geo-alt"></i></div><div><div class="kpi-value" data-kpi="zones">{{ kpis.zones }}</div><div class="kpi-label">Zones</div></div></div></div>
+  {% else %}
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-green"><div class="kpi-icon"><i class="bi bi-house-door"></i></div><div><div class="kpi-value" data-kpi="households">{{ kpis.households|intcomma }}</div><div class="kpi-label">Households in zone</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-dark"><div class="kpi-icon"><i class="bi bi-person-walking"></i></div><div><div class="kpi-value" data-kpi="active_collectors">{{ kpis.active_collectors }}</div><div class="kpi-label">Collectors</div></div></div></div>
+  {% endif %}
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-blue"><div class="kpi-icon"><i class="bi bi-trash3"></i></div><div><div class="kpi-value" data-kpi="bins_total">{{ kpis.bins_total }}</div><div class="kpi-label">Household bins <span class="text-nowrap">({{ kpis.bins_perishable }} P / {{ kpis.bins_non_perishable }} NP)</span></div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-dark"><div class="kpi-icon"><i class="bi bi-box-seam"></i></div><div><div class="kpi-value" data-kpi="main_bins">{{ kpis.main_bins }}</div><div class="kpi-label">Main bins</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-red"><div class="kpi-icon"><i class="bi bi-exclamation-octagon"></i></div><div><div class="kpi-value" data-kpi="bins_full">{{ kpis.bins_full }}</div><div class="kpi-label">Bins full now</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-orange"><div class="kpi-icon"><i class="bi bi-hourglass-split"></i></div><div><div class="kpi-value" data-kpi="pending_requests">{{ kpis.pending_requests }}</div><div class="kpi-label">Pending collections</div></div></div></div>
+
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-green"><div class="kpi-icon"><i class="bi bi-recycle"></i></div><div><div class="kpi-value text-nowrap"><span data-kpi="total_collected_kg">{{ kpis.total_collected_kg|floatformat:0|intcomma }}</span><small class="fs-6"> kg</small></div><div class="kpi-label">Total waste collected</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-green"><div class="kpi-icon"><i class="bi bi-apple"></i></div><div><div class="kpi-value text-nowrap"><span data-kpi="perishable_kg">{{ kpis.perishable_kg|floatformat:0|intcomma }}</span><small class="fs-6"> kg</small></div><div class="kpi-label">Perishable</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-blue"><div class="kpi-icon"><i class="bi bi-cup-straw"></i></div><div><div class="kpi-value text-nowrap"><span data-kpi="non_perishable_kg">{{ kpis.non_perishable_kg|floatformat:0|intcomma }}</span><small class="fs-6"> kg</small></div><div class="kpi-label">Non-perishable</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-green"><div class="kpi-icon"><i class="bi bi-check2-all"></i></div><div><div class="kpi-value" data-kpi="completed_collections">{{ kpis.completed_collections }}</div><div class="kpi-label">Completed collections</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-green"><div class="kpi-icon"><i class="bi bi-wifi"></i></div><div><div class="kpi-value" data-kpi="devices_online">{{ kpis.devices_online }}</div><div class="kpi-label">IoT devices online · <span data-kpi="devices_offline">{{ kpis.devices_offline }}</span> offline</div></div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="eco-card kpi tone-gray"><div class="kpi-icon"><i class="bi bi-people"></i></div><div><div class="kpi-value" data-kpi="active_collectors">{{ kpis.active_collectors }}</div><div class="kpi-label">Active collectors · <span data-kpi="active_drivers">{{ kpis.active_drivers }}</span> drivers</div></div></div></div>
+</div>
+
+{% if view == "staff" or kpis.delayed_requests or kpis.devices_offline %}
+<div class="row g-3 mb-3">
+  <div class="col-md-4"><a href="{% url 'dashboard:resource' 'collection-requests' %}?is_delayed=true" class="eco-card kpi tone-red text-reset"><div class="kpi-icon"><i class="bi bi-alarm"></i></div><div><div class="kpi-value" data-kpi="delayed_requests">{{ kpis.delayed_requests }}</div><div class="kpi-label">Delayed collections – follow up</div></div></a></div>
+  <div class="col-md-4"><a href="{% url 'dashboard:resource' 'devices' %}?connection_status=OFFLINE" class="eco-card kpi tone-gray text-reset"><div class="kpi-icon"><i class="bi bi-wifi-off"></i></div><div><div class="kpi-value" data-kpi="devices_offline">{{ kpis.devices_offline }}</div><div class="kpi-label">Offline devices</div></div></a></div>
+  <div class="col-md-4"><a href="{% url 'dashboard:resource' 'truck-requests' %}" class="eco-card kpi tone-orange text-reset"><div class="kpi-icon"><i class="bi bi-truck"></i></div><div><div class="kpi-value" data-kpi="pending_truck_requests">{{ kpis.pending_truck_requests }}</div><div class="kpi-label">Open truck requests</div></div></a></div>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-8">
+    <div class="eco-card h-100">
+      <div class="card-header-eco"><h2>Waste collected</h2>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Period">
+          <button class="btn btn-outline-primary active" data-period="day">Daily</button>
+          <button class="btn btn-outline-primary" data-period="week">Weekly</button>
+          <button class="btn btn-outline-primary" data-period="month">Monthly</button>
+        </div>
+      </div>
+      <div class="card-body-eco"><div class="chart-box"><canvas id="chartWaste" aria-label="Waste collected over time"></canvas></div></div>
+    </div>
+  </div>
+  <div class="col-xl-4">
+    <div class="eco-card h-100"><div class="card-header-eco"><h2>Perishable vs non-perishable</h2></div>
+      <div class="card-body-eco"><div class="chart-box"><canvas id="chartSplit"></canvas></div></div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-4"><div class="eco-card h-100"><div class="card-header-eco"><h2>Bin fill-level distribution</h2></div>
+    <div class="card-body-eco"><div class="chart-box"><canvas id="chartFill"></canvas></div></div></div></div>
+  <div class="col-lg-4"><div class="eco-card h-100"><div class="card-header-eco"><h2>IoT device availability</h2></div>
+    <div class="card-body-eco"><div class="chart-box"><canvas id="chartIot"></canvas></div></div></div></div>
+  <div class="col-lg-4"><div class="eco-card h-100"><div class="card-header-eco"><h2>Waste by zone</h2></div>
+    <div class="card-body-eco"><div class="chart-box"><canvas id="chartZone"></canvas></div></div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    <div class="eco-card h-100">
+      <div class="card-header-eco"><h2>Open collection requests</h2><a href="{% url 'dashboard:resource' 'collection-requests' %}?status=" class="small">All requests</a></div>
+      <div class="table-responsive"><table class="table eco-table"><thead><tr><th>Request</th><th>Household</th><th>Category</th><th>Fill</th><th>Status</th><th>Collector</th><th>Age</th></tr></thead>
+        <tbody id="openRequests"><tr><td colspan="7"><div class="p-3"><div class="skeleton"></div></div></td></tr></tbody></table></div>
+    </div>
+  </div>
+  <div class="col-xl-5">
+    <div class="eco-card h-100">
+      <div class="card-header-eco"><h2>Main bins & trucks</h2><a href="{% url 'dashboard:resource' 'truck-requests' %}" class="small">All truck requests</a></div>
+      <div class="table-responsive"><table class="table eco-table"><thead><tr><th>Request</th><th>Main bin</th><th>Status</th><th>Truck</th></tr></thead>
+        <tbody id="openTrucks"><tr><td colspan="4"><div class="p-3"><div class="skeleton"></div></div></td></tr></tbody></table></div>
+      <div class="card-body-eco border-top"><h2 class="fs-6 fw-bold mb-2">Collection performance</h2><div class="chart-box" style="height:200px"><canvas id="chartPerf"></canvas></div></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  const { api, esc, badge, fillBar, timeAgo, toast } = Eco;
+  const C = { green: "#16A34A", dark: "#14532D", orange: "#F59E0B", red: "#DC2626", gray: "#9CA3AF", blue: "#0EA5E9", light: "#86EFAC" };
+  Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+  Chart.defaults.color = "#6B7280";
+  Chart.defaults.plugins.legend.labels.usePointStyle = true;
+  const charts = {};
+  function draw(id, config) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart(document.getElementById(id), config); }
+  const noData = (labels) => !labels || !labels.length;
+
+  async function loadWaste(period) {
+    try {
+      const d = await api("/api/reports/waste/", { params: { period, start: period === "month" ? new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10) : "" } });
+      const t = d.timeseries;
+      draw("chartWaste", { type: "bar", data: { labels: t.labels, datasets: [
+        { label: "Perishable (kg)", data: t.perishable, backgroundColor: C.green, borderRadius: 4 },
+        { label: "Non-perishable (kg)", data: t.non_perishable, backgroundColor: C.blue, borderRadius: 4 }] },
+        options: { maintainAspectRatio: false, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true } },
+          plugins: { title: { display: noData(t.labels), text: "No collections recorded yet" } } } });
+      const s = d.summary;
+      draw("chartSplit", { type: "doughnut", data: { labels: ["Perishable", "Non-perishable"], datasets: [{ data: [s.perishable_kg, s.non_perishable_kg], backgroundColor: [C.green, C.blue] }] },
+        options: { maintainAspectRatio: false, cutout: "65%" } });
+      draw("chartZone", { type: "bar", data: { labels: d.by_zone.map((z) => z.zone), datasets: [
+        { label: "Perishable", data: d.by_zone.map((z) => z.perishable), backgroundColor: C.green },
+        { label: "Non-perishable", data: d.by_zone.map((z) => z.non_perishable), backgroundColor: C.blue }] },
+        options: { indexAxis: "y", maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } } });
+    } catch (e) { toast(e.detail, "danger"); }
+  }
+
+  async function loadSummary() {
+    try {
+      const d = await api("/api/dashboard/summary/");
+      Object.entries(d.kpis).forEach(([k, v]) => document.querySelectorAll(`[data-kpi="${k}"]`).forEach((el) => {
+        el.textContent = Math.round(parseFloat(v)).toLocaleString();
+      }));
+      draw("chartFill", { type: "bar", data: { labels: d.fill_distribution.labels, datasets: [{ label: "Bins", data: d.fill_distribution.values,
+        backgroundColor: [C.light, C.green, C.orange, "#FB923C", C.red], borderRadius: 6 }] },
+        options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+      draw("chartIot", { type: "doughnut", data: { labels: ["Online", "Offline", "Never seen"], datasets: [{ data: [d.kpis.devices_online, d.kpis.devices_offline, d.kpis.devices_never_seen], backgroundColor: [C.green, C.red, C.gray] }] },
+        options: { maintainAspectRatio: false, cutout: "65%" } });
+      const rq = d.open_requests;
+      document.getElementById("openRequests").innerHTML = rq.length ? rq.map((r) => `<tr>
+          <td><a href="/requests/${r.id}/" class="fw-semibold">${esc(r.code)}</a>${r.is_delayed ? ' <i class="bi bi-alarm text-danger" title="Delayed"></i>' : ""}</td>
+          <td>${esc(r.household_name)}<div class="small text-muted">${esc(r.zone_name)}</div></td><td>${badge(r.waste_type)}</td>
+          <td style="min-width:110px">${fillBar(r.current_fill_level)}</td><td>${badge(r.status)}</td>
+          <td>${r.collector_name ? esc(r.collector_name) : '<span class="text-danger small">unassigned</span>'}</td><td class="small text-muted">${timeAgo(r.created_at)}</td></tr>`).join("")
+        : '<tr><td colspan="7"><div class="empty-state py-4"><i class="bi bi-emoji-smile"></i>No open requests</div></td></tr>';
+      const tr = d.open_truck_requests;
+      document.getElementById("openTrucks").innerHTML = tr.length ? tr.map((r) => `<tr><td class="fw-semibold">${esc(r.code)}</td>
+          <td>${esc(r.main_bin_code)}<div class="small text-muted">${esc(r.collection_point_name)}</div></td><td>${badge(r.status)}</td><td>${esc(r.vehicle_registration || "—")}</td></tr>`).join("")
+        : '<tr><td colspan="4"><div class="empty-state py-4"><i class="bi bi-box-seam"></i>No main bin waiting for a truck</div></td></tr>';
+      document.getElementById("lastUpdate").textContent = "Updated " + new Date().toLocaleTimeString();
+    } catch (e) { toast(e.detail, "danger"); }
+  }
+
+  async function loadPerf() {
+    try {
+      const p = await api("/api/reports/collections/");
+      const labels = Object.keys(p.by_status);
+      draw("chartPerf", { type: "bar", data: { labels: labels.map((l) => l.replace(/_/g, " ").toLowerCase()), datasets: [{ data: Object.values(p.by_status),
+        backgroundColor: labels.map((l) => ({ COMPLETED: C.green, CANCELLED: C.gray, FAILED: C.red, PENDING: C.orange }[l] || C.blue)), borderRadius: 6 }] },
+        options: { maintainAspectRatio: false, plugins: { legend: { display: false }, subtitle: { display: true,
+          text: `Completion ${p.completion_rate}% · avg response ${p.avg_response_minutes ?? "—"} min` } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+    } catch (e) { /* shown elsewhere */ }
+  }
+
+  document.querySelectorAll("[data-period]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-period]").forEach((x) => x.classList.toggle("active", x === b));
+    loadWaste(b.dataset.period);
+  }));
+  loadWaste("day"); loadSummary(); loadPerf();
+  setInterval(loadSummary, 15000);
+})();
+</script>
+{% endblock %}
