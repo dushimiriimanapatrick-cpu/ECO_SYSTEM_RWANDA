@@ -162,6 +162,7 @@ class _HomeShellState extends State<HomeShell> {
         return const [
           _Tab('overview', 'Overview', Icons.dashboard_outlined, ZoneOverviewScreen()),
           _Tab('requests', 'Requests', Icons.assignment_outlined, ZoneRequestsScreen()),
+          _Tab('map', 'Map', Icons.map_outlined, ZoneMapScreen(), Icons.map),
           _Tab('households', 'Households', Icons.home_outlined, ZoneHouseholdsScreen()),
           _Tab('main-bins', 'Main bins', Icons.inventory_2_outlined, MainBinsScreen()),
           profile,
@@ -266,6 +267,8 @@ class _HomeShellState extends State<HomeShell> {
           : NavigationBar(
               selectedIndex: _index,
               onDestinationSelected: _select,
+              // 6 tabs (zone manager) leave too little room for every label on a phone
+              labelBehavior: _tabs.length > 5 ? NavigationDestinationLabelBehavior.onlyShowSelected : null,
               destinations: [
                 for (final t in _tabs)
                   NavigationDestination(

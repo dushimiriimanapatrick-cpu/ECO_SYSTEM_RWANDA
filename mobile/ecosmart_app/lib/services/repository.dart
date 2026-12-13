@@ -15,6 +15,10 @@ class Repository {
   // ---------------------------------------------------------------- dashboard
   Future<Map<String, dynamic>> dashboard() async => (await api.get('/api/dashboard/summary/')) as Map<String, dynamic>;
 
+  /// Map layers for the user's role: bins, open pickups, collectors sharing their location, trucks, zones.
+  Future<List<Map<String, dynamic>>> mapFeatures() async =>
+      (((await api.get('/api/map/features/')) as Map)['features'] as List? ?? []).cast<Map<String, dynamic>>();
+
   // ---------------------------------------------------------------- household registration (sign-up → admin approval)
   Future<List<Map<String, dynamic>>> registrationZones() async {
     final d = (await api.request('GET', '/api/auth/register/options/', auth: false)) as Map<String, dynamic>;

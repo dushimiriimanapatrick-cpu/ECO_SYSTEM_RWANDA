@@ -18,8 +18,23 @@ class AppConfig {
   static String apiBaseUrl = defaultApiBaseUrl;
 
   /// Time to establish the TCP connection. Kept short so an unreachable address fails fast.
-  static const Duration connectTimeout = Duration(seconds: 8);
-  static const Duration requestTimeout = Duration(seconds: 25);
+  static const Duration connectTimeout = Duration(seconds: 15);
+
+  /// Time to wait for an answer. A hosted server on a free plan (Render) sleeps after 15 min
+  /// without traffic and needs up to ~1 min to wake up, so a cloud address gets a long wait.
+  static Duration get requestTimeout => isCloudServer ? const Duration(seconds: 90) : const Duration(seconds: 25);
+
+  /// True for an HTTPS address that is not on the local network (e.g. https://…onrender.com).
+  static bool get isCloudServer => isCloudAddress(apiBaseUrl);
+
+  static bool isCloudAddress(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https') return false;
+    final h = uri.host;
+    final local = h == 'localhost' || h == '10.0.2.2' || h.startsWith('127.') || h.startsWith('192.168.') ||
+        h.startsWith('10.') || RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(h);
+    return !local;
+  }
   static const String appName = 'ECO SMART RWANDA';
   static const String tagline = 'Smart waste. Clean Rwanda.';
   static const String supportEmail = 'support@ecosmart.example';

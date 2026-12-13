@@ -159,7 +159,7 @@ class ApiClient {
           '• The server must run with DJANGO_DEBUG=True (it then allows the browser app to call it).\n'
           'Tap the server icon on the sign-in screen to change the address.';
     }
-    if (d.contains('refused')) {
+    if (d.contains('refused') && !AppConfig.isCloudServer) {
       return 'The ECOSMART server at ${AppConfig.apiBaseUrl} refused the connection. '
           'Start it with: python manage.py runserver 0.0.0.0:8000';
     }

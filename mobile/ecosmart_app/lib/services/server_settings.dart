@@ -56,7 +56,8 @@ class ServerSettings {
     final base = normalize(input);
     final client = http.Client();
     try {
-      final r = await client.get(Uri.parse('$base/api/health/')).timeout(const Duration(seconds: 8));
+      final wait = AppConfig.isCloudAddress(base) ? const Duration(seconds: 90) : const Duration(seconds: 8);
+      final r = await client.get(Uri.parse('$base/api/health/')).timeout(wait);
       if (r.statusCode == 200 && (jsonDecode(r.body) as Map)['status'] == 'ok') {
         return ConnectionCheck(true, 'Connected to the ECOSMART server at $base.');
       }
@@ -90,6 +91,13 @@ class ServerSettings {
   }
 
   static String unreachableHelp(String base) {
+    if (AppConfig.isCloudAddress(base)) {
+      return 'No answer from $base.\n'
+          '• The server may be waking up (it sleeps after 15 minutes without use and needs up to 1 minute '
+          'to start). Wait a moment and try again.\n'
+          '• Check that the phone has internet (Wi-Fi or mobile data).\n'
+          '• Some Wi-Fi networks block this server: switch to mobile data and try again.';
+    }
     final emulatorAddress = base.contains('10.0.2.2');
     return 'No answer from $base.\n'
         '${emulatorAddress ? '• 10.0.2.2 only works on the Android emulator. On a real phone enter your computer\'s Wi-Fi IP, e.g. http://192.168.1.20:8000\n' : ''}'
