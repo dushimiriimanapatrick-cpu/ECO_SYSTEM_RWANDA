@@ -24,13 +24,19 @@
 #define SENSOR_MIN_CM        2.0f    // HC-SR04 blind zone
 #define SENSOR_MAX_CM        400.0f
 
-// ---------------------------------------------------------------- thresholds (local indication only;
+// ---------------------------------------------------------------- LED traffic light (local indication only;
 // the authoritative status is computed by the backend from configurable system settings)
-#define THRESHOLD_ALMOST_FULL 80.0f
-#define THRESHOLD_FULL        95.0f
+//   GREEN  : fill level below LED_YELLOW_PERCENT
+//   YELLOW : from LED_YELLOW_PERCENT up to LED_RED_PERCENT
+//   RED    : from LED_RED_PERCENT (or a sensor fault)
+// Defaults = platform settings iot.led.yellow_percent / iot.led.red_percent. The dashboard (IoT monitoring >
+// LED thresholds) changes them remotely with the SET_LED_THRESHOLDS command; the node keeps them in flash.
+#define LED_YELLOW_PERCENT    80.0f
+#define LED_RED_PERCENT       95.0f
+#define THRESHOLD_FULL        95.0f   // crossing it sends a reading at once (between periodic reports)
 
 // ---------------------------------------------------------------- timing
-#define REPORT_INTERVAL_S     5       // simulated node: a reading every 5 s (real hardware: 3600 s)
+#define REPORT_INTERVAL_S     5    // telemetry period in s (real node: 3600 = hourly; simulators: 5). Heartbeat keeps it ONLINE. SET_INTERVAL changes it
 #define HEARTBEAT_INTERVAL_S  60      // status/heartbeat period
 #define BUFFER_CAPACITY       20      // readings kept in RAM while MQTT is unreachable
 
@@ -63,7 +69,7 @@
 #define PIN_DHT         15
 #define PIN_BATTERY     35    // ADC1 – battery voltage divider (2:1); leave floating if mains powered
 #define PIN_LED_GREEN   25
-#define PIN_LED_ORANGE  26
+#define PIN_LED_YELLOW  26
 #define PIN_LED_RED     27
 #define PIN_BUTTON      13    // press = report now, hold 3 s = tare
 

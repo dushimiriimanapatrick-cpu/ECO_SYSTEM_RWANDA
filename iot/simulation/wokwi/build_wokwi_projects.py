@@ -63,14 +63,24 @@ def secrets_h(broker, port):
 """
 
 
-def diagram(p, height):
+def led_thresholds(base_config):
+    """LED_YELLOW_PERCENT / LED_RED_PERCENT from the firmware config (used for the LED labels)."""
+    def value(name, default):
+        m = re.search(rf"#define {name}\s+([0-9.]+)", base_config)
+        return float(m.group(1)) if m else default
+    return value("LED_YELLOW_PERCENT", 80.0), value("LED_RED_PERCENT", 95.0)
+
+
+def diagram(p, height, leds=(80.0, 95.0)):
+    yellow, red = (f"{v:g}" for v in leds)
     parts = [
         {"type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {}},
         {"type": "wokwi-hc-sr04", "id": "sonar", "top": -170, "left": 120, "attrs": {"distance": str(int(height * 0.8))}},
         {"type": "wokwi-slide-potentiometer", "id": "weight", "top": 230, "left": 120, "rotate": 0, "attrs": {"travelLength": "30"}},
-        {"type": "wokwi-led", "id": "ledG", "top": -20, "left": -130, "attrs": {"color": "green", "label": "OK"}},
-        {"type": "wokwi-led", "id": "ledO", "top": 30, "left": -130, "attrs": {"color": "orange", "label": "≥80%"}},
-        {"type": "wokwi-led", "id": "ledR", "top": 80, "left": -130, "attrs": {"color": "red", "label": "FULL"}},
+        # traffic light: exactly one LED is on (GREEN < yellow % <= YELLOW < red % <= RED), as on the dashboard
+        {"type": "wokwi-led", "id": "ledG", "top": -20, "left": -130, "attrs": {"color": "green", "label": f"<{yellow}%"}},
+        {"type": "wokwi-led", "id": "ledY", "top": 30, "left": -130, "attrs": {"color": "yellow", "label": f"{yellow}-{red}%"}},
+        {"type": "wokwi-led", "id": "ledR", "top": 80, "left": -130, "attrs": {"color": "red", "label": f">={red}%"}},
         {"type": "wokwi-resistor", "id": "r1", "top": 10, "left": -90, "rotate": 90, "attrs": {"value": "220"}},
         {"type": "wokwi-resistor", "id": "r2", "top": 60, "left": -90, "rotate": 90, "attrs": {"value": "220"}},
         {"type": "wokwi-resistor", "id": "r3", "top": 110, "left": -90, "rotate": 90, "attrs": {"value": "220"}},
@@ -86,7 +96,7 @@ def diagram(p, height):
         ["sonar:TRIG", "esp:5", "orange", []], ["sonar:ECHO", "esp:18", "purple", []],
         ["weight:VCC", "esp:3V3", "red", []], ["weight:GND", "esp:GND.1", "black", []], ["weight:SIG", "esp:34", "blue", []],
         ["esp:25", "r1:1", "green", []], ["r1:2", "ledG:A", "green", []], ["ledG:C", "esp:GND.1", "black", []],
-        ["esp:26", "r2:1", "orange", []], ["r2:2", "ledO:A", "orange", []], ["ledO:C", "esp:GND.1", "black", []],
+        ["esp:26", "r2:1", "gold", []], ["r2:2", "ledY:A", "gold", []], ["ledY:C", "esp:GND.1", "black", []],
         ["esp:27", "r3:1", "red", []], ["r3:2", "ledR:A", "red", []], ["ledR:C", "esp:GND.1", "black", []],
         ["btn:1.l", "esp:13", "gray", []], ["btn:2.l", "esp:GND.1", "black", []],
         ["sun:VCC", "esp:3V3", "red", []], ["sun:GND", "esp:GND.1", "black", []], ["sun:SIG", "esp:32", "yellow", []],
@@ -131,7 +141,8 @@ def main():
         (out / "sketch.ino").write_text(sketch, encoding="utf-8")
         (out / "config.h").write_text(cfg, encoding="utf-8")
         (out / "secrets.h").write_text(secrets_h(args.broker, args.port), encoding="utf-8")
-        (out / "diagram.json").write_text(json.dumps(diagram(profile, float(d.get("height_cm", profile["height"]))), indent=2), encoding="utf-8")
+        leds = led_thresholds(base_config)
+        (out / "diagram.json").write_text(json.dumps(diagram(profile, float(d.get("height_cm", profile["height"])), leds), indent=2), encoding="utf-8")
         (out / "libraries.txt").write_text(LIBRARIES, encoding="utf-8")
         (out / "wokwi.toml").write_text(WOKWI_TOML, encoding="utf-8")
         print(f"{name:<26} {d['device_id']} -> {d['bin_id']} ({d['zone_id']})")

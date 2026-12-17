@@ -79,6 +79,31 @@ def derive_level_status(fill_level, weight_utilization=None, thresholds=None):
     return BinStatus.NORMAL
 
 
+class LedColour:
+    GREEN = "GREEN"
+    YELLOW = "YELLOW"
+    RED = "RED"
+    OFF = "OFF"
+
+
+def get_led_thresholds():
+    """(yellow_from, red_from) fill levels (%) of the bin's traffic-light LED (system settings)."""
+    return get_setting("iot.led.yellow_percent"), get_setting("iot.led.red_percent")
+
+
+def led_colour(fill_level, thresholds=None):
+    """Traffic-light colour for a fill level: GREEN below yellow, YELLOW below red, RED from red. None -> OFF."""
+    if fill_level is None:
+        return LedColour.OFF
+    yellow, red = thresholds or get_led_thresholds()
+    fill = Decimal(str(fill_level))
+    if fill >= red:
+        return LedColour.RED
+    if fill >= yellow:
+        return LedColour.YELLOW
+    return LedColour.GREEN
+
+
 # --------------------------------------------------------------------- state updates
 def set_workflow_status(bin_obj, status):
     """Used by collection workflows (requested / assigned / collected)."""

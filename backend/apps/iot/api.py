@@ -4,13 +4,14 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status, viewsets
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.decorators import action
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.audit.services import audit
+from apps.bins import services as bin_services
 from apps.core import scoping
 from apps.core.permissions import SUPERVISOR_ROLES, HasRole, IsAdminRole, IsMonitorRole, ReadScopedWriteAdmin
 
@@ -35,6 +36,7 @@ class IoTDeviceSerializer(serializers.ModelSerializer):
     bin_status = serializers.CharField(source="bin.status", read_only=True, default=None)
     sensors = SensorSerializer(many=True, read_only=True)
     has_api_key = serializers.SerializerMethodField()
+    led = serializers.SerializerMethodField()
 
     class Meta:
         model = IoTDevice
@@ -43,7 +45,7 @@ class IoTDeviceSerializer(serializers.ModelSerializer):
             "waste_type", "mqtt_username", "certificate_reference", "firmware_version", "connection_status",
             "last_seen_at", "last_reading_at", "battery_percentage", "power_source", "battery_voltage", "solar_voltage",
             "is_charging", "power_mode", "signal_rssi", "health", "is_active",
-            "current_weight_kg", "fill_level_percent", "temperature_c", "bin_status", "sensors", "has_api_key", "created_at",
+            "current_weight_kg", "fill_level_percent", "temperature_c", "bin_status", "led", "sensors", "has_api_key", "created_at",
         ]
         extra_kwargs = {"bin": {"validators": []}}  # one device per bin is checked in validate() (virtual sensors can be replaced)
         read_only_fields = ["connection_status", "last_seen_at", "last_reading_at", "battery_percentage", "battery_voltage",
@@ -51,6 +53,15 @@ class IoTDeviceSerializer(serializers.ModelSerializer):
 
     def get_has_api_key(self, obj):
         return bool(obj.api_key_hash)
+
+    def get_led(self, obj):
+        """Bin traffic-light LED: GREEN / YELLOW / RED from the fill level, OFF when the device is not online."""
+        if obj.connection_status != IoTDevice.ConnectionStatus.ONLINE or obj.bin is None:
+            return bin_services.LedColour.OFF
+        thresholds = self.context.get("led_thresholds")
+        if thresholds is None:
+            thresholds = self.context["led_thresholds"] = bin_services.get_led_thresholds()
+        return bin_services.led_colour(obj.bin.fill_level_percent, thresholds)
 
     def validate_bin(self, bin_obj):
         if bin_obj is None:
@@ -92,6 +103,16 @@ class DeviceEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = DeviceEvent
         fields = ["id", "device", "device_code", "claimed_device_id", "event_type", "message", "topic", "created_at", "resolved_at"]
+
+
+class LedThresholdsSerializer(serializers.Serializer):
+    yellow_percent = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=1, max_value=99)
+    red_percent = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=2, max_value=100)
+
+    def validate(self, attrs):
+        if attrs["red_percent"] <= attrs["yellow_percent"]:
+            raise serializers.ValidationError({"red_percent": "Red must start at a higher fill level than yellow."})
+        return attrs
 
 
 class IoTDeviceViewSet(viewsets.ModelViewSet):
@@ -158,6 +179,23 @@ class IoTDeviceViewSet(viewsets.ModelViewSet):
         """Run offline detection now (normally run by the listener / run_periodic_tasks)."""
         changed = services.check_heartbeats()
         return Response({"marked_offline": [d.device_id for d in changed]})
+
+    @action(detail=False, methods=["get", "post"], url_path="led-thresholds")
+    def led_thresholds(self, request):
+        """GET: the LED traffic-light thresholds. POST {yellow_percent, red_percent} (admins): save them and send
+        them to the physical devices (SET_LED_THRESHOLDS over MQTT)."""
+        if request.method == "POST":
+            if not request.user.is_admin_role:
+                raise PermissionDenied("Only administrators can change the LED thresholds.")
+            ser = LedThresholdsSerializer(data=request.data)
+            ser.is_valid(raise_exception=True)
+            yellow, red = ser.validated_data["yellow_percent"], ser.validated_data["red_percent"]
+            result = services.set_led_thresholds(yellow, red, actor=request.user)
+            sent, failed = result if result is not None else ([], [])
+            return Response({"yellow_percent": yellow, "red_percent": red, "mqtt_enabled": result is not None,
+                             "devices_sent": sent, "devices_failed": failed})
+        yellow, red = bin_services.get_led_thresholds()
+        return Response({"yellow_percent": yellow, "red_percent": red})
 
     @action(detail=True, methods=["post"], permission_classes=[IsAdminRole])
     def command(self, request, pk=None):

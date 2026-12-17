@@ -8,7 +8,7 @@
 | Load cell (bar, 50–200 kg depending on bin) + **HX711** | Weight in kg | Mount under the bin platform; shield the cable |
 | **HC-SR04** ultrasonic sensor | Distance to waste surface → fill % | Mount in the lid, pointing down; 2–400 cm range |
 | DHT22 (optional, perishable bins) | Temperature inside the bin | Informational monitoring only. It does not measure freshness or safety |
-| 3 LEDs (green/orange/red) + 220 Ω | Local fill indication | |
+| 3 LEDs (green/yellow/red) + 220 Ω | Traffic light: local fill indication | |
 | Push button | Short press: report now. 3 s hold: tare | |
 | Power | 5 V USB adapter, or Li-ion 18650 + charger + 5 V boost | Battery voltage on GPIO35 through a 2:1 divider |
 | Voltage divider for ECHO (e.g. 1 kΩ / 2 kΩ) | HC-SR04 ECHO is 5 V; the ESP32 accepts 3.3 V | **Required on real hardware** |
@@ -24,12 +24,22 @@
 | Simulated weight (simulation mode) | GPIO 34 (ADC1) | Potentiometer wiper |
 | DHT22 data | GPIO 15 (10 kΩ pull-up) | DHT22 SDA |
 | Battery sense | GPIO 35 (ADC1) | Divider midpoint |
-| LEDs green / orange / red | GPIO 25 / 26 / 27 | via 220 Ω |
+| LEDs green / yellow / red | GPIO 25 / 26 / 27 | via 220 Ω |
 | Button | GPIO 13 (INPUT_PULLUP) | to GND |
 | HC-SR04 VCC / HX711 VCC | 5 V / 3.3 V | |
 | Solar panel + (through 30 kΩ/10 kΩ divider, 4:1) | GPIO 32 (ADC1) | panel voltage |
 | Charger CHRG (open drain) | GPIO 33 (INPUT_PULLUP) | LOW while charging |
 | Battery + (through 2:1 divider) | GPIO 35 (ADC1) | battery voltage |
+
+### LED traffic light
+
+Exactly one LED is on, from the fill level: **green** below `LED_YELLOW_PERCENT` (80 %), **yellow** from 80 % up to
+`LED_RED_PERCENT` (95 %), **red** from 95 % or on a sensor fault. The defaults in `config.h` match the platform settings
+`iot.led.yellow_percent` / `iot.led.red_percent`. An administrator changes them in the dashboard (*IoT monitoring →
+LED thresholds*): the settings are saved and sent to every node with the MQTT command
+`SET_LED_THRESHOLDS {"yellow_percent": 70, "red_percent": 90}`; the node stores them in flash. The dashboard tiles show
+the same colour for every sensor (virtual sensors included) and **off** when a device is offline. The four Wokwi circuits
+have the same three LEDs on GPIO 25 / 26 / 27.
 
 ### Solar power (keeps the node running without mains)
 

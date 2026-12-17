@@ -53,6 +53,8 @@ DEFAULT_SETTINGS = {
     "bin.threshold.filling": ("50", "decimal", "thresholds", "Fill level (%) at which a bin becomes FILLING"),
     "bin.threshold.almost_full": ("80", "decimal", "thresholds", "Fill level (%) at which a bin becomes ALMOST_FULL"),
     "bin.threshold.full": ("95", "decimal", "thresholds", "Fill level (%) at which a bin becomes FULL and a collection request is raised"),
+    "iot.led.yellow_percent": ("80", "decimal", "thresholds", "Bin LED (traffic light): GREEN below this fill level (%), YELLOW from it"),
+    "iot.led.red_percent": ("95", "decimal", "thresholds", "Bin LED (traffic light): RED from this fill level (%)"),
     "bin.weight_tolerance_percent": ("110", "decimal", "validation", "Readings above this % of max weight are flagged for review"),
     "bin.distance_tolerance_percent": ("150", "decimal", "validation", "Ultrasonic distances above this % of bin height are rejected"),
     "iot.heartbeat_interval_seconds": ("60", "int", "iot", "Expected interval between device heartbeats"),

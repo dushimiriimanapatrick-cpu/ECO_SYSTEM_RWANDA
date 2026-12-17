@@ -314,3 +314,63 @@ class SolarAndSimulatorTests(TestCase):
         self.assertEqual(mc.post("/api/iot/simulate/", {"bin": self.perishable.id, "fill_level": 50}, format="json").status_code, 404)
         SystemSetting.objects.create(key="iot.simulator_enabled", value="false", value_type="bool")
         self.assertEqual(self.api.post("/api/iot/simulate/", {"bin": self.perishable.id, "fill_level": 50}, format="json").status_code, 403)
+
+
+class LedTrafficLightTests(TestCase):
+    """Bin LED: GREEN below the yellow threshold, YELLOW below red, RED from red, OFF when not online."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.zone = f.zone("LED zone")
+        self.admin = f.user(Role.ADMIN)
+        self.staff = f.user(Role.PLATFORM_STAFF)
+        _hh, self.bin, _np = f.household_with_bins(self.zone)
+        self.device = f.device(self.bin, "ESP32-LED")
+        self.client = APIClient()
+
+    def led_of(self, fill):
+        from apps.bins.models import Bin
+
+        Bin.objects.filter(pk=self.bin.pk).update(fill_level_percent=Decimal(fill))
+        IoTDevice.objects.filter(pk=self.device.pk).update(connection_status=IoTDevice.ConnectionStatus.ONLINE)
+        self.client.force_authenticate(self.admin)
+        rows = self.client.get("/api/iot/devices/", {"search": "ESP32-LED"}).json()["results"]
+        return rows[0]["led"]
+
+    def test_default_colours(self):
+        from apps.bins.services import led_colour
+
+        self.assertEqual(led_colour(Decimal("79.9"), (Decimal("80"), Decimal("95"))), "GREEN")
+        self.assertEqual(led_colour(Decimal("80"), (Decimal("80"), Decimal("95"))), "YELLOW")
+        self.assertEqual(led_colour(Decimal("95"), (Decimal("80"), Decimal("95"))), "RED")
+        self.assertEqual(led_colour(None), "OFF")
+        self.assertEqual(self.led_of("40"), "GREEN")
+        self.assertEqual(self.led_of("85"), "YELLOW")
+        self.assertEqual(self.led_of("97"), "RED")
+
+    def test_offline_device_led_is_off(self):
+        self.client.force_authenticate(self.admin)
+        row = self.client.get("/api/iot/devices/", {"search": "ESP32-LED"}).json()["results"][0]
+        self.assertEqual(row["connection_status"], "NEVER_SEEN")
+        self.assertEqual(row["led"], "OFF")
+
+    def test_admin_changes_thresholds(self):
+        self.client.force_authenticate(self.admin)
+        r = self.client.post("/api/iot/devices/led-thresholds/", {"yellow_percent": 50, "red_percent": 75}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(r.json()["mqtt_enabled"])  # tests run without a broker
+        self.assertEqual(SystemSetting.objects.get(key="iot.led.red_percent").value, "75.00")
+        got = self.client.get("/api/iot/devices/led-thresholds/").json()
+        self.assertEqual((Decimal(got["yellow_percent"]), Decimal(got["red_percent"])), (Decimal("50"), Decimal("75")))
+        self.assertEqual(self.led_of("60"), "YELLOW")
+        self.assertEqual(self.led_of("76"), "RED")
+
+    def test_thresholds_are_validated_and_admin_only(self):
+        self.client.force_authenticate(self.admin)
+        r = self.client.post("/api/iot/devices/led-thresholds/", {"yellow_percent": 90, "red_percent": 80}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.client.force_authenticate(self.staff)
+        self.assertEqual(self.client.get("/api/iot/devices/led-thresholds/").status_code, 200)
+        r = self.client.post("/api/iot/devices/led-thresholds/", {"yellow_percent": 50, "red_percent": 75}, format="json")
+        self.assertEqual(r.status_code, 403)

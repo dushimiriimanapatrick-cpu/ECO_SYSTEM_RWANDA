@@ -418,7 +418,7 @@ def publish_command(device, command, params=None, actor=None):
 
     from .mqtt.client import publish
 
-    allowed = {"TARE", "REPORT_NOW", "SET_INTERVAL", "REBOOT", "CALIBRATE", "BIN_EMPTIED"}
+    allowed = {"TARE", "REPORT_NOW", "SET_INTERVAL", "REBOOT", "CALIBRATE", "BIN_EMPTIED", "SET_LED_THRESHOLDS"}
     if command not in allowed:
         from apps.core.exceptions import BusinessRuleError
 
@@ -429,6 +429,38 @@ def publish_command(device, command, params=None, actor=None):
     _event(device, DeviceEvent.EventType.COMMAND_SENT, f"{command} {'sent' if ok else 'FAILED: ' + info}", body, topic)
     audit("device.command", actor=actor, obj=device, changes={"command": command, "ok": ok})
     return ok, info
+
+
+def set_led_thresholds(yellow, red, actor=None):
+    """Save the LED traffic-light thresholds and send them over MQTT to every active device that has real
+    LEDs (physical nodes and Wokwi circuits; not the automatic VS-… virtual sensors, which have none – the
+    dashboard shows their colour from the same settings).
+
+    Returns (sent, failed) device ids, or None when MQTT commands are switched off on this server (e.g. Render,
+    which has no broker). A device that misses the command keeps its previous thresholds (stored in its flash).
+    """
+    from django.conf import settings
+
+    from apps.audit.services import audit
+    from apps.core.models import DEFAULT_SETTINGS, SystemSetting
+
+    for key, value in (("iot.led.yellow_percent", yellow), ("iot.led.red_percent", red)):
+        _default, value_type, category, description = DEFAULT_SETTINGS[key]
+        row, _ = SystemSetting.objects.get_or_create(
+            key=key, defaults={"value": str(value), "value_type": value_type, "category": category, "description": description},
+        )
+        row.value = str(value)
+        row.updated_by = actor
+        row.save()
+    audit("iot.led_thresholds", actor=actor, changes={"yellow_percent": str(yellow), "red_percent": str(red)})
+    if not getattr(settings, "MQTT_COMMANDS_ON_COLLECTION", True):
+        return None
+    sent, failed = [], []
+    params = {"yellow_percent": float(yellow), "red_percent": float(red)}
+    for device in IoTDevice.objects.filter(is_active=True).exclude(device_id__startswith="VS-"):
+        ok, _info = publish_command(device, "SET_LED_THRESHOLDS", params, actor=actor)
+        (sent if ok else failed).append(device.device_id)
+    return sent, failed
 
 
 # ------------------------------------------------------------------ device provisioning

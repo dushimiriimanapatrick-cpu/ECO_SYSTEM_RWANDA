@@ -1,5 +1,20 @@
 {% extends "base.html" %}
 {% block heading %}<i class="bi bi-broadcast-pin me-2 text-eco"></i>IoT monitoring{% endblock %}
+{% block head %}
+<style>
+  /* bin traffic-light LED (same colours as the LEDs on the ESP32 node / Wokwi circuit) */
+  .led-light { display: inline-flex; gap: 5px; padding: 4px 6px; background: #1F2A24; border-radius: 999px; vertical-align: middle; }
+  .led-light i { width: 12px; height: 12px; border-radius: 50%; display: block; opacity: .22; transition: opacity .4s, box-shadow .4s; }
+  .led-light .g { background: #22C55E; } .led-light .y { background: #FACC15; } .led-light .r { background: #EF4444; }
+  .led-light.GREEN .g, .led-light.YELLOW .y, .led-light.RED .r { opacity: 1; box-shadow: 0 0 6px 2px currentColor; }
+  .led-light.GREEN .g { color: #22C55E; } .led-light.YELLOW .y { color: #FACC15; } .led-light.RED .r { color: #EF4444; animation: led-blink 1.2s infinite; }
+  @keyframes led-blink { 50% { opacity: .45; } }
+  .led-label { font-size: .72rem; font-weight: 700; letter-spacing: .02em; }
+  .led-label.GREEN { color: #15803D; } .led-label.YELLOW { color: #A16207; } .led-label.RED { color: #B91C1C; } .led-label.OFF { color: #6B7280; }
+  .led-legend .led-light { padding: 3px 5px; } .led-legend .led-light i { width: 9px; height: 9px; }
+  #ledForm input { max-width: 90px; }
+</style>
+{% endblock %}
 {% block topbar_extra %}<span class="small text-muted d-none d-md-inline"><span class="dot dot-green pulse me-1"></span>Live · refreshes every <span id="refreshEvery">10</span> s</span>{% endblock %}
 {% block content %}
 <div id="simBanner"></div>
@@ -11,12 +26,29 @@
     <select class="form-select form-select-sm" id="fStatus" aria-label="Connection"><option value="">Any connection</option><option value="ONLINE">Online</option><option value="OFFLINE">Offline</option><option value="NEVER_SEEN">Never seen</option></select>
     <select class="form-select form-select-sm" id="fMode" aria-label="Sensor type"><option value="">Virtual + physical</option><option value="SIMULATED">Virtual (simulated) sensors</option><option value="PHYSICAL">Physical sensors</option></select>
     <input type="search" class="form-control form-control-sm" id="fSearch" placeholder="Device or bin ID" style="max-width:200px">
-    <div class="ms-auto small d-flex gap-3">
-      <span><span class="dot dot-green"></span> Normal</span><span><span class="dot dot-orange"></span> Almost full</span>
-      <span><span class="dot dot-red"></span> Full</span><span><span class="dot dot-gray"></span> Offline</span>
+    <div class="ms-auto small d-flex flex-wrap gap-3 led-legend align-items-center" id="ledLegend" title="Bin LED (traffic light) by fill level">
+      <span><span class="led-light GREEN"><i class="g"></i><i class="y"></i><i class="r"></i></span> Green <span id="lgGreen"></span></span>
+      <span><span class="led-light YELLOW"><i class="g"></i><i class="y"></i><i class="r"></i></span> Yellow <span id="lgYellow"></span></span>
+      <span><span class="led-light RED"><i class="g"></i><i class="y"></i><i class="r"></i></span> Red <span id="lgRed"></span></span>
+      <span><span class="led-light OFF"><i class="g"></i><i class="y"></i><i class="r"></i></span> Off = offline</span>
     </div>
   </div>
-  <div class="px-3 py-2 small text-muted" id="counts"></div>
+  <div class="px-3 py-2 small text-muted d-flex flex-wrap gap-2 align-items-center">
+    <span id="counts"></span>
+    {% if can_set_led %}<button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#ledPanel" aria-expanded="false"><i class="bi bi-stoplights me-1"></i>LED thresholds</button>{% endif %}
+  </div>
+  {% if can_set_led %}
+  <div class="collapse" id="ledPanel"><div class="px-3 pb-3">
+    <form id="ledForm" class="d-flex flex-wrap gap-3 align-items-end border rounded p-3 bg-light">
+      <div><label class="form-label small mb-1" for="ledYellow"><span class="led-label YELLOW">YELLOW</span> from fill level (%)</label>
+        <input type="number" class="form-control form-control-sm" id="ledYellow" min="1" max="99" step="1" required></div>
+      <div><label class="form-label small mb-1" for="ledRed"><span class="led-label RED">RED</span> from fill level (%)</label>
+        <input type="number" class="form-control form-control-sm" id="ledRed" min="2" max="100" step="1" required></div>
+      <div class="small text-muted" style="max-width:420px">Below yellow the LED is <span class="led-label GREEN">GREEN</span>. Saving updates this page and sends the new thresholds to the ESP32 / Wokwi nodes over MQTT (command <code>SET_LED_THRESHOLDS</code>).</div>
+      <button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-send me-1"></i>Save &amp; send to devices</button>
+    </form>
+  </div></div>
+  {% endif %}
 </div>
 <div class="row g-3" id="tiles"><div class="col-12"><div class="eco-card p-4"><div class="skeleton mb-2"></div><div class="skeleton"></div></div></div></div>
 
@@ -47,6 +79,39 @@
   };
   const colour = (d) => d.connection_status !== "ONLINE" ? "gray" : (parseFloat(d.fill_level_percent) >= 95 || ["FULL", "COLLECTION_REQUESTED", "COLLECTION_ASSIGNED"].includes(d.bin_status)) ? "red" : parseFloat(d.fill_level_percent) >= 80 ? "orange" : "green";
   const CAN_SIMULATE = {{ can_simulate|yesno:"true,false" }};
+  const LED_NAME = { GREEN: "Green", YELLOW: "Yellow", RED: "Red", OFF: "Off" };
+  const ledHtml = (led) => `<span class="led-light ${led}" title="Bin LED: ${LED_NAME[led] || led}"><i class="g"></i><i class="y"></i><i class="r"></i></span>`;
+  let led = { yellow: 80, red: 95 };
+  async function loadLed() {
+    try {
+      const t = await api("/api/iot/devices/led-thresholds/");
+      led = { yellow: parseFloat(t.yellow_percent), red: parseFloat(t.red_percent) };
+    } catch (e) { /* keep the last known thresholds */ }
+    document.getElementById("lgGreen").textContent = `< ${led.yellow}%`;
+    document.getElementById("lgYellow").textContent = `${led.yellow}–${led.red}%`;
+    document.getElementById("lgRed").textContent = `≥ ${led.red}%`;
+    const fy = document.getElementById("ledYellow"), fr = document.getElementById("ledRed");
+    if (fy && document.activeElement !== fy && document.activeElement !== fr) { fy.value = led.yellow; fr.value = led.red; }
+  }
+  const ledForm = document.getElementById("ledForm");
+  if (ledForm) ledForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = ledForm.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      const r = await api("/api/iot/devices/led-thresholds/", { method: "POST", body: {
+        yellow_percent: document.getElementById("ledYellow").value, red_percent: document.getElementById("ledRed").value } });
+      let msg = `LED thresholds saved: yellow from ${parseFloat(r.yellow_percent)}%, red from ${parseFloat(r.red_percent)}%.`;
+      if (!r.mqtt_enabled) msg += " MQTT commands are off on this server, so devices keep their own thresholds until updated.";
+      else msg += ` Sent to ${r.devices_sent.length} device(s)` + (r.devices_failed.length ? `, ${r.devices_failed.length} not reachable.` : ".");
+      Eco.toast(msg, r.mqtt_enabled && r.devices_failed.length ? "warning" : "success");
+      document.activeElement.blur();
+      await Promise.all([loadLed(), load()]);
+    } catch (e) {
+      const d = e.data || {};
+      Eco.toast(d.red_percent || d.yellow_percent || e.detail || "Could not save the LED thresholds.", "danger");
+    } finally { btn.disabled = false; }
+  });
   let simRunning = false;
   async function loadSimulation() {
     if (!CAN_SIMULATE) return;
@@ -66,8 +131,8 @@
     try {
       const d = await api("/api/iot/devices/", { params });
       const rows = d.results;
-      const c = rows.reduce((a, r) => { a[colour(r)] = (a[colour(r)] || 0) + 1; return a; }, {});
-      document.getElementById("counts").textContent = `${rows.length} devices · ${c.green || 0} normal · ${c.orange || 0} almost full · ${c.red || 0} full · ${c.gray || 0} offline/never seen`;
+      const l = rows.reduce((a, r) => { a[r.led] = (a[r.led] || 0) + 1; return a; }, {});
+      document.getElementById("counts").textContent = `${rows.length} devices · LED ${l.GREEN || 0} green · ${l.YELLOW || 0} yellow · ${l.RED || 0} red · ${l.OFF || 0} off (offline/never seen)`;
       document.getElementById("tiles").innerHTML = rows.length ? rows.map((r) => `
         <div class="col-sm-6 col-lg-4 col-xxl-3"><div class="eco-card device-tile ${colour(r)} p-3 h-100 position-relative">
           <div class="d-flex justify-content-between align-items-start">
@@ -80,6 +145,7 @@
             <div class="col-4"><div class="gauge">${r.temperature_c !== null ? parseFloat(r.temperature_c).toFixed(0) + "°" : "—"}</div><div class="small text-muted">Temp</div></div>
           </div>
           <div class="mt-2">${fillBar(r.fill_level_percent)}</div>
+          <div class="d-flex align-items-center gap-2 mt-2">${ledHtml(r.led)}<span class="led-label ${r.led}">LED ${(LED_NAME[r.led] || r.led).toUpperCase()}</span></div>
           <div class="d-flex flex-wrap gap-2 small mt-2 align-items-center">${power(r)}</div>
           <div class="d-flex justify-content-between small text-muted mt-2">
             <span><i class="bi bi-reception-3 me-1"></i>${r.signal_rssi ?? "—"} dBm</span>
@@ -99,7 +165,7 @@
   ["fZone", "fWaste", "fCategory", "fStatus"].forEach((id) => document.getElementById(id).addEventListener("change", load));
   let t; fSearch.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 350); });
   async function cycle() {
-    await Promise.all([loadSimulation(), load()]);
+    await Promise.all([loadSimulation(), loadLed(), load()]);
     const every = simRunning ? 5 : 10;  // follow a running simulation more closely
     document.getElementById("refreshEvery").textContent = every;
     setTimeout(cycle, every * 1000);

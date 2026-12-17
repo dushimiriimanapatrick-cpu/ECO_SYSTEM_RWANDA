@@ -36,17 +36,17 @@
       "left": -130,
       "attrs": {
         "color": "green",
-        "label": "OK"
+        "label": "<80%"
       }
     },
     {
       "type": "wokwi-led",
-      "id": "ledO",
+      "id": "ledY",
       "top": 30,
       "left": -130,
       "attrs": {
-        "color": "orange",
-        "label": "\u226580%"
+        "color": "yellow",
+        "label": "80-95%"
       }
     },
     {
@@ -56,7 +56,7 @@
       "left": -130,
       "attrs": {
         "color": "red",
-        "label": "FULL"
+        "label": ">=95%"
       }
     },
     {
@@ -194,17 +194,17 @@
     [
       "esp:26",
       "r2:1",
-      "orange",
+      "gold",
       []
     ],
     [
       "r2:2",
-      "ledO:A",
-      "orange",
+      "ledY:A",
+      "gold",
       []
     ],
     [
-      "ledO:C",
+      "ledY:C",
       "esp:GND.1",
       "black",
       []

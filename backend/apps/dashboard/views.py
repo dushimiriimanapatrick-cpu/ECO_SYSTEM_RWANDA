@@ -87,6 +87,7 @@ def iot_monitor(request):
     _require(request, SUPERVISORS + [Role.MAIN_BIN_MANAGER])
     return render(request, "dashboard/iot_monitor.html", {
         "page_title": "IoT monitoring", "zones": scoping.zones(request.user), "can_simulate": request.user.role in SUPERVISORS,
+        "can_set_led": request.user.is_admin_role,
     })
 
 

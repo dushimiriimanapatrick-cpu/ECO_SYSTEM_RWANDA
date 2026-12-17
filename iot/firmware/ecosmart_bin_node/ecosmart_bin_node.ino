@@ -10,7 +10,9 @@
  *   <prefix>/zones/<ZONE_ID>/bins/<BIN_ID>/alerts      (QoS 1)  sensor faults
  *   Power: solar panel + charger + 18650 battery (config.h). Reports power_source, battery %, battery_voltage,
  *   solar_voltage, charging and power_mode; slows down below 30 % and deep-sleeps when critical and not charging.
- *   <prefix>/devices/<DEVICE_ID>/commands             (sub)    TARE, CALIBRATE, REPORT_NOW, SET_INTERVAL, REBOOT, BIN_EMPTIED
+ *   <prefix>/devices/<DEVICE_ID>/commands             (sub)    TARE, CALIBRATE, REPORT_NOW, SET_INTERVAL, REBOOT, BIN_EMPTIED,
+ *                                                              SET_LED_THRESHOLDS {"yellow_percent": 80, "red_percent": 95}
+ *   LEDs (traffic light): GREEN < yellow % <= YELLOW < red % <= RED (config.h, changeable remotely)
  *
  * Both sensor modes produce exactly the same payload structure.
  *
@@ -69,11 +71,14 @@ uint16_t wifiReconnects = 0, mqttReconnects = 0, sensorErrors = 0;
 uint8_t ultrasonicFailStreak = 0, weightFailStreak = 0;
 float lastFill = 0;
 bool sensorFault = false;
+float ledYellowPercent = LED_YELLOW_PERCENT;  // LED thresholds (flash, SET_LED_THRESHOLDS)
+float ledRedPercent = LED_RED_PERCENT;
 
 // pending command (set in the MQTT callback, executed in loop())
 volatile bool reportNow = false;
 String pendingCommand = "";
 float pendingParam = 0;
+float pendingParam2 = 0;
 
 // ring buffer for readings that could not be published
 String ring[BUFFER_CAPACITY];
@@ -94,10 +99,11 @@ String isoNow() {
   return String(buf);
 }
 
+/** Traffic light: exactly one LED on – green (space left), yellow (filling up), red (full or sensor fault). */
 void setLeds(float fill) {
-  digitalWrite(PIN_LED_GREEN, !sensorFault && fill < THRESHOLD_ALMOST_FULL);
-  digitalWrite(PIN_LED_ORANGE, !sensorFault && fill >= THRESHOLD_ALMOST_FULL && fill < THRESHOLD_FULL);
-  digitalWrite(PIN_LED_RED, sensorFault || fill >= THRESHOLD_FULL);
+  digitalWrite(PIN_LED_GREEN, !sensorFault && fill < ledYellowPercent);
+  digitalWrite(PIN_LED_YELLOW, !sensorFault && fill >= ledYellowPercent && fill < ledRedPercent);
+  digitalWrite(PIN_LED_RED, sensorFault || fill >= ledRedPercent);
 }
 
 // ------------------------------------------------------------------ sensors
@@ -225,7 +231,7 @@ void sleepUntilRecharged() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
   digitalWrite(PIN_LED_GREEN, LOW);
-  digitalWrite(PIN_LED_ORANGE, LOW);
+  digitalWrite(PIN_LED_YELLOW, LOW);
   digitalWrite(PIN_LED_RED, LOW);
   esp_sleep_enable_timer_wakeup((uint64_t)CRITICAL_SLEEP_S * 1000000ULL);
   esp_deep_sleep_start();  // wakes up through setup() again
@@ -360,9 +366,13 @@ void onMessage(String &topic, String &payload) {
   if (deserializeJson(doc, payload)) return;
   pendingCommand = String((const char *)(doc["command"] | ""));
   JsonVariantConst params = doc["params"];
+  pendingParam2 = 0;
   if (params["seconds"].is<float>()) pendingParam = params["seconds"].as<float>();
   else if (params["known_weight_kg"].is<float>()) pendingParam = params["known_weight_kg"].as<float>();
-  else pendingParam = 0;
+  else if (params["yellow_percent"].is<float>()) {
+    pendingParam = params["yellow_percent"].as<float>();
+    pendingParam2 = params["red_percent"] | 0.0f;
+  } else pendingParam = 0;
 }
 
 void handleCommand() {
@@ -377,6 +387,15 @@ void handleCommand() {
     if (pendingParam >= 5 && pendingParam <= 3600) {
       reportIntervalS = (uint32_t)pendingParam;
       prefs.putUInt("interval", reportIntervalS);
+    }
+  } else if (cmd == "SET_LED_THRESHOLDS") {
+    // new traffic-light limits from the dashboard; ignored unless 0 < yellow < red <= 100
+    if (pendingParam > 0 && pendingParam2 > pendingParam && pendingParam2 <= 100) {
+      ledYellowPercent = pendingParam;
+      ledRedPercent = pendingParam2;
+      prefs.putFloat("ledY", ledYellowPercent);
+      prefs.putFloat("ledR", ledRedPercent);
+      setLeds(lastFill);
     }
   } else if (cmd == "TARE") {
 #if USE_HX711
@@ -450,7 +469,7 @@ void setup() {
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
   pinMode(PIN_LED_GREEN, OUTPUT);
-  pinMode(PIN_LED_ORANGE, OUTPUT);
+  pinMode(PIN_LED_YELLOW, OUTPUT);
   pinMode(PIN_LED_RED, OUTPUT);
   pinMode(PIN_BUTTON, INPUT_PULLUP);
   analogReadResolution(12);
@@ -463,6 +482,8 @@ void setup() {
   prefs.putUInt("boots", bootCount);
   reportIntervalS = prefs.getUInt("interval", REPORT_INTERVAL_S);
   calibration = prefs.getFloat("cal", HX711_DEFAULT_CALIBRATION);
+  ledYellowPercent = prefs.getFloat("ledY", LED_YELLOW_PERCENT);
+  ledRedPercent = prefs.getFloat("ledR", LED_RED_PERCENT);
 
 #if USE_HX711
   scale.begin(PIN_HX711_DOUT, PIN_HX711_SCK);
@@ -526,7 +547,7 @@ void loop() {
       if ((f >= THRESHOLD_FULL) != (lastFill >= THRESHOLD_FULL)) reportNow = true;
       if (powerMode == POWER_SAVER) {
         digitalWrite(PIN_LED_GREEN, LOW);
-        digitalWrite(PIN_LED_ORANGE, LOW);
+        digitalWrite(PIN_LED_YELLOW, LOW);
         digitalWrite(PIN_LED_RED, LOW);
       } else {
         setLeds(f);
